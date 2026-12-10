@@ -55,6 +55,7 @@ struct ContentView: View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             PanelView(store: store, now: context.date)
         }
+        .background(TopPinner())
         .onAppear { store.panelVisible = true }
         .onDisappear { store.panelVisible = false }
         // The panel's views outlive its window, so closing is detected from the window itself.
@@ -71,28 +72,48 @@ struct PanelView: View {
     @ObservedObject var store: Store
     var now: Date
     var scrolls = true
+    /// In the dashboard each column shows one fixed page, without the panel's header and footer.
+    var fixedPage: Page? = nil
 
     @State var showOlder = false
     @State private var showSettings = false
     @State private var confirmEndAll = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Rectangle().fill(Theme.faint).frame(height: 1)
-            switch store.page {
-            case .sessions: sessionsPage
-            case .machine(let key): MachinePage(store: store, key: key)
+        if let fixedPage {
+            VStack(spacing: 0) { page(fixedPage) }
+                .frame(width: 400)
+                .foregroundStyle(Theme.text)
+        } else {
+            VStack(spacing: 0) {
+                header
+                Rectangle().fill(Theme.faint).frame(height: 1)
+                if scrolls {
+                    // One height for every page: a panel that never resizes cannot jump.
+                    ScrollView { page(store.page) }.frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    page(store.page)
+                }
+                Rectangle().fill(Theme.faint).frame(height: 1)
+                footer
             }
-            Rectangle().fill(Theme.faint).frame(height: 1)
-            footer
+            .frame(width: 400, height: scrolls ? Self.panelHeight : nil)
+            .background(
+                LinearGradient(colors: [Theme.backgroundTop, Theme.backgroundBottom],
+                               startPoint: .top, endPoint: .bottom))
+            .foregroundStyle(Theme.text)
+            .preferredColorScheme(.dark)
         }
-        .frame(width: 400)
-        .background(
-            LinearGradient(colors: [Theme.backgroundTop, Theme.backgroundBottom],
-                           startPoint: .top, endPoint: .bottom))
-        .foregroundStyle(Theme.text)
-        .preferredColorScheme(.dark)
+    }
+
+    /// Tall enough for a machine page, but never taller than the screen below the menu bar.
+    static let panelHeight: CGFloat = min(780, (NSScreen.main?.visibleFrame.height ?? 800) - 16)
+
+    @ViewBuilder private func page(_ page: Page) -> some View {
+        switch page {
+        case .sessions: sessionsPage
+        case .machine(let key): MachinePage(store: store, key: key)
+        }
     }
 
     private var header: some View {
@@ -119,6 +140,13 @@ struct PanelView: View {
                     TabButton(title: host, icon: "macstudio", page: .machine(host), store: store)
                 }
                 Spacer()
+                Button { DashboardWindowController.shared.show(store: store) } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(5).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                .help("Open the dashboard: everything side by side, and history")
             }
         }
         .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 10)
@@ -128,16 +156,7 @@ struct PanelView: View {
 
     @ViewBuilder private var sessionsPage: some View {
         let (groups, hidden) = store.groups(showOlder: showOlder, now: now)
-        if scrolls {
-            let items = groups.flatMap(\.sessions)
-            let previews = items.filter { $0.state.needsAttention && $0.session.preview != nil }.count
-            let rows: Int = items.count * 46 + previews * 30
-            let height: Int = rows + groups.count * 30 + 74
-            ScrollView { list(groups, hidden: hidden) }
-                .frame(height: CGFloat(min(520, height)))
-        } else {
-            list(groups, hidden: hidden)
-        }
+        list(groups, hidden: hidden)
     }
 
     private func list(_ groups: [SessionGroup], hidden: Int) -> some View {
@@ -263,6 +282,7 @@ struct FooterButton: View {
 struct SettingsView: View {
     @AppStorage("remoteHosts") private var remoteHosts = "studio"
     @AppStorage("notifications") private var notifications = true
+    @AppStorage("pricePerKWh") private var price = 0.30
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -285,6 +305,12 @@ struct SettingsView: View {
                     }
             }
             .font(.caption).controlSize(.small).tint(Theme.accent)
+            HStack {
+                Text("Electricity price").font(.caption).foregroundStyle(Theme.dim)
+                TextField("0.30", value: $price, format: .number.precision(.fractionLength(2)))
+                    .textFieldStyle(.roundedBorder).controlSize(.small).frame(width: 60)
+                Text("€ per kWh").font(.caption).foregroundStyle(Theme.dim)
+            }
         }
     }
 }
@@ -492,9 +518,11 @@ struct MachinePage: View {
     @ObservedObject var store: Store
     let key: String
 
+    // Bounded (three graphs, ten processes), so it needs no scrolling.
     var body: some View {
         let history = store.metrics[key] ?? []
         let latest = history.last
+        let status = store.status[key]
         VStack(spacing: 8) {
             if history.isEmpty {
                 Text(store.hostErrors[key] == nil ? "Waiting for the first reading…" : "Machine unreachable")
@@ -503,23 +531,293 @@ struct MachinePage: View {
             } else {
                 HStack(spacing: 8) {
                     MetricCard(title: "CPU", value: latest?.cpu.map { "\(Int($0.rounded()))%" },
-                               color: Theme.accent, range: 0...100, points: history.map { ($0.date, $0.cpu) })
+                               color: Theme.accent, range: 0...100, points: history.map { ($0.date, $0.cpu) },
+                               graphHeight: 30)
                     MetricCard(title: "GPU", value: latest?.gpu.map { "\(Int($0.rounded()))%" },
-                               color: Theme.accent, range: 0...100, points: history.map { ($0.date, $0.gpu) })
+                               color: Theme.accent, range: 0...100, points: history.map { ($0.date, $0.gpu) },
+                               graphHeight: 30)
+                    MetricCard(title: "TEMP", value: latest?.temp.map { "\(Int($0.rounded()))°" },
+                               color: Theme.accent, range: 20...110, points: history.map { ($0.date, $0.temp) },
+                               graphHeight: 30)
                 }
-                HStack(spacing: 8) {
-                    MetricCard(title: "TEMP", value: latest?.temp.map { "\(Int($0.rounded()))°C" },
-                               color: Theme.accent, range: 20...110, points: history.map { ($0.date, $0.temp) })
-                    MetricCard(title: "MEMORY",
-                               value: latest?.memUsed.map { String(format: "%.0f", $0) },
-                               unit: latest?.memTotal.map { String(format: "/ %.0f GB", $0) },
-                               color: Theme.accent, range: 0...(latest?.memTotal ?? 100),
-                               points: history.map { ($0.date, $0.memUsed) })
+                PowerCard(history: history)
+                if let memory = status?.memory {
+                    MemoryCard(memory: memory, pressure: status?.pressure,
+                               swapUsed: status?.swapUsed, swapTotal: status?.swapTotal)
+                }
+                ProcessesCard(groups: store.processes[key])
+                HStack(alignment: .top, spacing: 8) {
+                    if let disk = status?.disk { StorageCard(disk: disk) }
+                    SystemCard(battery: status?.battery, uptime: status?.uptime)
                 }
                 ModelsCard(models: store.models[key] ?? [])
             }
         }
         .padding(12)
+    }
+}
+
+/// Power draw in watts with its history; the graph scales to the highest recent figure.
+struct PowerCard: View {
+    let history: [MetricSample]
+
+    var body: some View {
+        let latest = history.last { $0.power != nil }?.power
+        let points = history.map { ($0.date, $0.power?.headline) }
+        let peak = points.compactMap(\.1).max() ?? 0
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(latest?.isChipOnly == true ? "POWER · CHIP" : "POWER")
+                    .font(Theme.label()).kerning(1).foregroundStyle(Theme.dim)
+                Spacer()
+                if let latest {
+                    split(latest)
+                    Text(watts(latest.headline))
+                        .font(.system(size: 18, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(Theme.text)
+                    Text("W").font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.dim)
+                } else {
+                    Text("needs admin, see README").font(.system(size: 10)).foregroundStyle(Theme.dim)
+                }
+            }
+            if latest != nil {
+                LineGraph(points: points, range: 0...max(10, peak * 1.2), color: Theme.warn).frame(height: 24)
+            }
+        }
+        .padding(10)
+        .card()
+    }
+
+    private func split(_ p: PowerSample) -> some View {
+        let parts = [("CPU", p.cpu), ("GPU", p.gpu), ("RAM", p.dram)].compactMap { name, w in
+            w.map { "\(name) \(watts($0))" }
+        }
+        return Text(parts.joined(separator: " · "))
+            .font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.dim)
+            .padding(.trailing, 6)
+    }
+
+    private func watts(_ w: Double?) -> String {
+        guard let w else { return "–" }
+        return w < 10 ? String(format: "%.1f", w) : "\(Int(w.rounded()))"
+    }
+}
+
+extension Level {
+    var color: Color {
+        switch self {
+        case .ok: return Theme.quiet
+        case .warn: return Theme.warn
+        case .critical: return Theme.accent
+        }
+    }
+}
+
+/// A thin horizontal bar: `fraction` of the width filled.
+struct Bar: View {
+    let fraction: Double
+    let color: Color
+    var height: CGFloat = 5
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.08))
+                Capsule().fill(color)
+                    .frame(width: max(fraction > 0 ? 2 : 0, geo.size.width * min(1, max(0, fraction))))
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+struct MemoryCard: View {
+    let memory: MemoryBreakdown
+    let pressure: String?
+    let swapUsed: Double?
+    let swapTotal: Double?
+
+    private var parts: [(String, Double, Color)] {
+        [("App", memory.app, Theme.accent),
+         ("Wired", memory.wired, Theme.accent.opacity(0.5)),
+         ("Compressed", memory.compressed, Theme.warn),
+         ("Cached", memory.cached, Color.white.opacity(0.28)),
+         ("Free", memory.free, Color.white.opacity(0.08))]
+    }
+
+    var body: some View {
+        let level = Level.pressure(pressure)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("MEMORY").font(Theme.label()).kerning(1).foregroundStyle(Theme.dim)
+                if let pressure {
+                    HStack(spacing: 4) {
+                        Circle().fill(level.color).frame(width: 6, height: 6)
+                        Text("pressure \(pressure)").font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(level == .ok ? Theme.dim : level.color)
+                    }
+                    .help("macOS memory pressure: how hard the system is working to find free memory")
+                }
+                Spacer()
+                Text(String(format: "%.0f", memory.used))
+                    .font(.system(size: 18, weight: .semibold, design: .rounded).monospacedDigit())
+                Text(String(format: "/ %.0f GB", memory.total))
+                    .font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.dim)
+            }
+            // One bar, split into what holds the memory.
+            GeometryReader { geo in
+                HStack(spacing: 1) {
+                    ForEach(parts, id: \.0) { part in
+                        Rectangle().fill(part.2)
+                            .frame(width: max(0, (geo.size.width - 4) * part.1 / max(memory.total, 1)))
+                    }
+                }
+            }
+            .frame(height: 10)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            HStack(spacing: 9) {
+                ForEach(parts, id: \.0) { part in
+                    HStack(spacing: 3) {
+                        RoundedRectangle(cornerRadius: 1).fill(part.2 == Color.white.opacity(0.08) ? Color.white.opacity(0.2) : part.2)
+                            .frame(width: 7, height: 7)
+                        Text("\(part.0) \(String(format: "%.1f", part.1))")
+                    }
+                }
+            }
+            .font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            if let used = swapUsed, let total = swapTotal {
+                HStack(spacing: 8) {
+                    Text("SWAP").font(Theme.label(9)).kerning(1).foregroundStyle(Theme.dim)
+                    Bar(fraction: total > 0 ? used / total : 0, color: used >= 1 ? Theme.warn : Theme.quiet, height: 4)
+                    Text(total > 0 ? String(format: "%.1f of %.0f GB", used, total) : "none")
+                        .font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
+                        .fixedSize()
+                }
+                .help("Memory pushed out to disk. Gigabytes here mean the machine is short of RAM.")
+            }
+        }
+        .padding(10)
+        .card()
+    }
+}
+
+/// The apps holding the most memory, as bars scaled to the largest. Agents and model servers in red.
+struct ProcessesCard: View {
+    let groups: [ProcessGroup]?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("TOP MEMORY").font(Theme.label()).kerning(1).foregroundStyle(Theme.dim)
+                Spacer()
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 1).fill(Theme.accent).frame(width: 7, height: 7)
+                    Text("AI agents & models")
+                }
+                .font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
+            }
+            if let groups, !groups.isEmpty {
+                let largest = groups.map(\.memGB).max() ?? 1
+                ForEach(groups, id: \.name) { g in
+                    HStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            Text(g.name).foregroundStyle(g.ai ? Theme.text : Theme.quiet)
+                                .lineLimit(1).truncationMode(.middle)
+                            if g.count > 1 {
+                                Text("×\(g.count)").foregroundStyle(Theme.dim).fixedSize()
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Bar(fraction: g.memGB / max(largest, 0.001),
+                            color: g.ai ? Theme.accent : Color.white.opacity(0.35))
+                            .frame(width: 120)
+                        Text(g.memGB >= 1 ? String(format: "%.1f GB", g.memGB)
+                                          : String(format: "%.0f MB", g.memGB * 1024))
+                            .foregroundStyle(g.ai ? Theme.text : Theme.dim)
+                            .frame(width: 52, alignment: .trailing)
+                    }
+                    .font(.system(size: 11, design: .monospaced))
+                    .help(g.count > 1 ? "\(g.count) processes" : "1 process")
+                }
+            } else {
+                Text(groups == nil ? "Reading processes…" : "No processes")
+                    .font(.caption).foregroundStyle(Theme.dim)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+            }
+        }
+        .padding(10)
+        .card()
+    }
+}
+
+struct StorageCard: View {
+    let disk: DiskSpace
+
+    var body: some View {
+        let level = Level.storage(free: disk.free, total: disk.total)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("STORAGE").font(Theme.label()).kerning(1).foregroundStyle(Theme.dim)
+                Spacer()
+                Text(String(format: "%.0f", disk.free))
+                    .font(.system(size: 18, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(level == .ok ? Theme.text : level.color)
+                Text("GB free").font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.dim)
+            }
+            Bar(fraction: disk.total > 0 ? 1 - disk.free / disk.total : 0,
+                color: level == .ok ? Color.white.opacity(0.45) : level.color, height: 8)
+            Text(String(format: "%.0f of %.0f GB used", disk.total - disk.free, disk.total))
+                .font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity)
+        .card()
+    }
+}
+
+/// Battery (laptops only) and uptime.
+struct SystemCard: View {
+    let battery: BatteryState?
+    let uptime: Double?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let battery {
+                let level = Level.battery(battery)
+                HStack(spacing: 6) {
+                    Image(systemName: battery.onBattery ? Self.symbol(battery.percent) : "battery.100percent.bolt")
+                        .foregroundStyle(level == .ok ? Theme.quiet : level.color)
+                    Text("\(battery.percent)%")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(level == .ok ? Theme.text : level.color)
+                }
+                .help(battery.onBattery ? "On battery" : "On power")
+            }
+            if let uptime {
+                HStack(spacing: 6) {
+                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(Theme.dim)
+                    Text("up \(uptimeText(uptime))")
+                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.quiet)
+                }
+                .help("Time since the last restart")
+            }
+        }
+        .font(.system(size: 12))
+        .padding(10)
+        .frame(width: 104, alignment: .leading)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .card()
+    }
+
+    static func symbol(_ percent: Int) -> String {
+        switch percent {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
+        }
     }
 }
 
@@ -530,6 +828,7 @@ struct MetricCard: View {
     let color: Color
     let range: ClosedRange<Double>
     let points: [(Date, Double?)]
+    var graphHeight: CGFloat = 44
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -543,7 +842,7 @@ struct MetricCard: View {
                     Text(unit).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.dim)
                 }
             }
-            LineGraph(points: points, range: range, color: color).frame(height: 44)
+            LineGraph(points: points, range: range, color: color).frame(height: graphHeight)
         }
         .padding(10)
         .card()

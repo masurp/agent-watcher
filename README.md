@@ -24,7 +24,12 @@ The menu bar icon shows how many sessions need your attention. Click it to see t
 
 One page per machine (this Mac and each SSH host) with:
 
-- **Live graphs:** CPU, GPU, temperature and memory over the last 15 minutes.
+- **Live graphs:** CPU, GPU and temperature over the last 15 minutes.
+- **Memory:** one bar split into app memory, wired, compressed, cached and free, as Activity Monitor splits it, with macOS memory pressure and swap use.
+- **Top memory:** the ten apps holding the most memory, with each app's helper processes counted together (all of VS Code's helpers count as "Visual Studio Code"). AI agents and model servers are drawn in red.
+- **Storage:** free space on the main disk, turning yellow below 15% free and red below 5%.
+- **Power:** watts drawn by the whole machine, with a graph and the CPU, GPU and memory share. Read without admin rights where the Mac allows it (MacBooks); a Mac Studio needs a one-time sudo rule, see [Power on a Mac Studio](#power-on-a-mac-studio).
+- **Battery and uptime:** battery level on laptops, yellow below 20% and red below 10% when unplugged; time since the last restart.
 - **Local models:** model servers (Ollama and MLX) with the model each has loaded and how much memory it holds.
 
 ## Requirements
@@ -49,16 +54,45 @@ To keep it, move `AI Watcher.app` to `/Applications` and turn on **Launch at log
 
 ## Watching other machines
 
-AI Watcher can watch other Macs over SSH, for example a Mac Studio that runs local models. It installs nothing on them: each poll pipes a small, read-only Python script over SSH and reads the result.
+AI Watcher can watch other Macs over SSH, for example a Mac Studio that runs local models. By itself it installs nothing on them: each poll pipes a small, read-only Python script over SSH and reads the result. The optional recorder is the one thing you can install there (see [Recording on another Mac around the clock](#recording-on-another-mac-around-the-clock)).
 
 1. Set up key-based SSH login, so that `ssh <host>` connects without a password prompt. The host can be a name from `~/.ssh/config`.
 2. In AI Watcher, open settings (the gear icon) and enter the host under **SSH hosts**. Separate several hosts with commas.
 
 The default host list is `studio`; replace it with your own. A host that can't be reached shows an error in the footer instead of breaking the list.
 
+### Power on a Mac Studio
+
+On a MacBook, power is read without admin rights: the whole-system figure from the SMC sensor `PSTR`, the CPU, GPU and memory share from IOReport energy counters. On a Mac Studio (checked on an M5 Ultra) these read 0 or never change unless read as root, so the card says "needs admin". To fix that, allow your user to run one exact `powermetrics` command without a password. On the Studio, in a terminal:
+
+```sh
+echo "$(whoami) ALL=(root) NOPASSWD: /usr/bin/powermetrics -n 1 -i 500 --samplers cpu_power\\,gpu_power\\,ane_power -f plist" \
+  | sudo tee /etc/sudoers.d/aiwatcher-powermetrics >/dev/null
+sudo chmod 440 /etc/sudoers.d/aiwatcher-powermetrics
+sudo visudo -cf /etc/sudoers.d/aiwatcher-powermetrics     # must print "parsed OK"
+```
+
+The rule covers only that command with those arguments, not `powermetrics` in general (which could write files). The card then shows **POWER · CHIP**: CPU + GPU + Neural Engine, which powermetrics measures, rather than the whole machine. To undo: `sudo rm /etc/sudoers.d/aiwatcher-powermetrics`.
+
+**Dashboard**
+
+The expand button in the panel's header opens a full-screen window with two pages:
+
+- **Live:** the session list and every machine page side by side.
+- **History:** what happened over the last 24 hours, 7, 30 or 90 days, or year, filterable by agent (Claude, pi, Hermes):
+  - **Tokens** per hour, day or week, split by agent, by kind (input, cache writes, output, cache reads) or by model, with totals, the number of model replies and the number of sessions.
+  - **How often each agent was used:** replies and sessions per day for Claude Code and pi, and hours running per day for all three. Hours running is the only measure for Hermes, whose files can't be read.
+  - **Tokens by model and by project.**
+  - **Power and energy:** watts over time per machine, kWh per day, and what that energy cost at the electricity price set in settings (default €0.30 per kWh).
+  - **CPU, GPU, temperature and memory** over time per machine.
+
+  Pointing at a chart shows the values at that time.
+
+History starts when you first run this version: machine measurements are recorded from then on. Token history also reaches back over every Claude Code and pi session file that still exists.
+
 ## How it works
 
-AI Watcher only reads files and process information that the agents already keep. It changes nothing, with one exception: ending a session when you ask it to.
+AI Watcher only reads files and process information that the agents already keep. It changes nothing of theirs, with one exception: ending a session when you ask it to. Its own history goes into its own folder (see [History](#history)).
 
 | Agent | Where the data comes from |
 |---|---|
@@ -66,7 +100,7 @@ AI Watcher only reads files and process information that the agents already keep
 | pi | Running `pi` processes, matched to their session files in `~/.pi/agent/sessions/`. pi writes nothing to its session file until a reply is complete, so the app treats a pi process that is using CPU as working. |
 | Hermes | Running Hermes processes only (see Limitations). |
 
-Machine metrics come from macOS itself (`host_statistics`, `ioreg`, `vm_stat` and the Apple Silicon thermal sensors). None of them need administrator rights.
+Machine metrics come from macOS itself (`host_statistics`, `ioreg`, `vm_stat`, `sysctl`, `top`, `pmset`, `statvfs` and the Apple Silicon thermal sensors). None of them need administrator rights. Reading every process's memory costs about a second of CPU, so the top-memory list is only read for the machine page you have open, at most every 6 seconds.
 
 Polling intervals:
 
@@ -77,25 +111,57 @@ Polling intervals:
 
 The machine page you have open refreshes every 2 seconds. With the panel closed, the app uses about 1–2% CPU and around 50 MB of memory.
 
+### History
+
+The dashboard's history is kept in `~/Library/Application Support/AI Watcher/history/`:
+
+- **Machine measurements:** one line per machine per minute (CPU, GPU, temperature, memory, watts, and how many Claude, pi and Hermes processes ran), about 20 MB per machine per year. The app writes the lines for the Mac it runs on, averaged from its own readings.
+- **Other machines:** without a recorder (see below), the app records them the same way, so their history has gaps whenever the app isn't running or can't reach them. With a recorder, the app copies the recorder's file every five minutes.
+- **Token use:** every half hour the app scans the Claude Code and pi session files that changed, on this Mac and on each SSH host, and stores token counts per session, hour and model. Claude Code deletes old transcripts; the stored counts stay.
+
+Energy is the sum of the measured minutes. Minutes nobody measured count as nothing, so with gaps the kWh figure is a lower bound.
+
+### Recording on another Mac around the clock
+
+To have a machine record itself, for example a Mac Studio that works overnight while the laptop sleeps, install the recorder on it:
+
+```sh
+recorder/install.sh studio            # install or update
+recorder/install.sh studio remove     # uninstall; the history file stays
+```
+
+This copies the app's status script to `~/.aiwatcher/recorder.py` on that Mac and adds a launchd job that runs it once a minute. Each run takes about a second and appends one line to `~/.aiwatcher/history.csv`. The job belongs to your login session on that Mac, so after a restart it starts once you are logged in there (automatic login is enough). Update it by running the install again after you change the script.
+
 ## Privacy
 
-Everything stays on your machines. AI Watcher makes no network requests other than the SSH connections to hosts you list. It sends nothing to Anthropic or anyone else, and it does not touch your credentials.
+Everything stays on your machines, including the history. AI Watcher makes no network requests other than the SSH connections to hosts you list. It sends nothing to Anthropic or anyone else, and it does not touch your credentials.
 
 Notifications include the session's title and a line of the agent's last message. If that matters to you, turn notifications off in settings or hide their previews in System Settings → Notifications.
 
 ## Limitations
 
 - **Claude limits:** AI Watcher shows token counts, not how close you are to your Claude plan's 5-hour or weekly limits. Claude Code doesn't store those on disk.
-- **Token counts:** these cover Claude Code on the Mac running the app only, not your SSH hosts.
+- **Token counts:** the line at the top of the session list covers Claude Code on the Mac running the app only. The dashboard's history covers Claude Code and pi on every watched machine.
+- **Hours running:** an agent counts as running while one of its processes is open, whether or not it is doing anything. Claude Code uses almost no CPU while it works, so process activity can't tell the two apart; replies per day is the better measure of use.
+- **Dashboard and the Dock:** while the dashboard window is open, the app shows a Dock icon.
 - **Hermes:** shown as "running" only, without busy/idle status, title or model. Hermes keeps its state in its own home directory, which a sandboxed setup typically makes unreadable to other users.
 - **pi status:** pi can briefly show as working while you type in it, because its terminal interface uses CPU. This does not trigger a "finished" notification.
 - **Waiting for input:** detection relies on a field Claude Code writes to its session registry (`waitingFor`). The app has not yet been seen to catch a real permission prompt with it.
 - **Ending sessions:** this works for idle Claude Code sessions on the local Mac only.
 - **File formats:** Claude Code's and pi's session files are internal and can change between versions without notice. If sessions stop appearing after an update, those formats are the first thing to check.
 
+## Tests
+
+```sh
+python3 -m unittest discover -s Tests -p '*_test.py'   # the status script, recorder and token scanner (58 tests)
+swift test                                            # thresholds, power, history, dashboard sums, window pinning (31 tests)
+```
+
+The Python tests load the scripts straight out of `Metrics.swift` and `UsageHistory.swift`, so they always test the scripts the app ships. Expected values are worked out by hand or taken from real command output on the two machines. The tests for the machine pages and power were each checked by a mutation audit: a one-line change to the code it covers was applied and the test was seen to fail. The history and dashboard tests were spot-checked the same way with eight changes. The end-to-end tests run the real script on the machine running the tests and check relationships that must hold anywhere, for example that the memory segments add up to the installed RAM and that free disk space matches `df`.
+
 ## Debugging
 
-Two command-line flags help when something looks wrong:
+A few command-line flags help when something looks wrong:
 
 ```sh
 # Print every detected session, model servers and token totals, then exit
@@ -104,7 +170,23 @@ Two command-line flags help when something looks wrong:
 # Render the panel to a PNG without opening it.
 # Add a host name ("local" or an SSH host) for that machine's page, or --older to expand stale sessions.
 "build/AI Watcher.app/Contents/MacOS/AIWatcher" --snapshot panel.png
+
+# Render a dashboard page to a PNG: "live", or "history" with a span (24h 7d 30d 90d 1y)
+# and a token split (agent type model)
+"build/AI Watcher.app/Contents/MacOS/AIWatcher" --snapshot-dashboard dash.png history 30d type
+
+# Fetch recorder history and scan token use once, and say what was found
+"build/AI Watcher.app/Contents/MacOS/AIWatcher" --sync
+
+# Show that a pinned panel keeps its top-right corner through resizes and moves
+"build/AI Watcher.app/Contents/MacOS/AIWatcher" --pin-check
 ```
+
+Set `AIWATCHER_DATA` to a folder to make the app read and write its history there instead of Application Support.
+
+Window behaviour can't be seen from a terminal, so the app can be driven and observed from one. Start it with `AIWATCHER_DEBUG_LOG=<file>`; it then logs every position its panel is asked to take, and accepts commands as the object of the distributed notification `nl.masur.aiwatcher.debug`: `panel` (click the menu bar icon), `page:sessions`, `page:local` or `page:<host>`, `dashboard`, and `frames` (log every window's frame). `Sources/AIWatcher/DebugHook.swift` has the details.
+
+**How the panel is pinned.** SwiftUI's menu bar panel overrides its frame setters to snap itself back under its icon, and undoes a frame set from inside a move or resize notification. `WindowPin.swift` therefore replaces those setters on the panel's class: each requested frame is rewritten to the top-right corner and applied with `NSWindow`'s own implementation. The panel also has one fixed height on every page, so it never resizes.
 
 ## Project layout
 
@@ -112,12 +194,20 @@ Two command-line flags help when something looks wrong:
 |---|---|
 | `Sources/AIWatcher/ClaudeLocalScanner.swift` | Reads local Claude Code sessions and transcripts |
 | `Sources/AIWatcher/Probe.swift` | Runs the session probe locally or over SSH; contains its Python script |
-| `Sources/AIWatcher/Metrics.swift` | CPU, GPU, memory, temperature and model server readings |
+| `Sources/AIWatcher/Metrics.swift` | Machine status (CPU, GPU, temperature, power, memory, processes, storage, battery) and model servers; contains its Python script |
+| `Sources/AIWatcher/WindowPin.swift` | Keeps the panel in the top-right corner, under the menu bar, instead of under its icon |
+| `Sources/AIWatcher/DebugHook.swift` | Remote control and logging for debugging window behaviour |
 | `Sources/AIWatcher/Usage.swift` | Token totals from Claude Code transcripts |
+| `Sources/AIWatcher/UsageHistory.swift` | Token history per session, hour and model; contains its Python scanner |
+| `Sources/AIWatcher/History.swift` | Machine history: the file format, minute averages, the store and its sums |
+| `Sources/AIWatcher/DashboardData.swift` | Works out everything the history page shows |
+| `Sources/AIWatcher/Dashboard.swift` | The dashboard window and its charts |
+| `recorder/install.sh` | Installs the once-a-minute recorder on another Mac |
 | `Sources/AIWatcher/Store.swift` | Polling, state, "seen" tracking, grouping and notifications |
 | `Sources/AIWatcher/Notifier.swift` | macOS notifications |
 | `Sources/AIWatcher/Views.swift` | The interface |
 | `Sources/AIWatcher/main.swift` | App entry point and debug flags |
+| `Tests/` | Python tests for the embedded scripts; Swift tests in `Tests/AIWatcherTests` |
 
 ## License
 

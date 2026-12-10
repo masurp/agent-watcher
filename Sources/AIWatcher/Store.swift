@@ -9,8 +9,21 @@ final class Store: ObservableObject {
     @Published var page: Page = .sessions
     @Published private(set) var usage = UsageSummary()
     @Published private(set) var models: [String: [LocalModel]] = [:]       // "" = this Mac
+    @Published private(set) var status: [String: MachineStatus] = [:]
+    @Published private(set) var processes: [String: [ProcessGroup]] = [:]
     /// Set while the panel is open, so the visible machine page can refresh faster.
     @Published var panelVisible = false
+    /// Set while the dashboard window shows the live pages of every machine.
+    @Published var dashboardLive = false
+    /// Goes up whenever the stored history has new data to show.
+    @Published private(set) var historyVersion = 0
+
+    let history = HistoryStore()
+    let usageHistory = UsageHistory()
+    private let historyQueue = DispatchQueue(label: "aiwatcher.history", qos: .utility)
+    private var averagers: [String: MinuteAverager] = [:]
+    /// Only the running app writes history; --dump and --snapshot leave the files alone.
+    private var recordsHistory = false
 
     private let defaults = UserDefaults.standard
     private let scanner = ClaudeLocalScanner()
@@ -23,6 +36,10 @@ final class Store: ObservableObject {
     private var probed: [String: [Session]] = [:]   // "" = this Mac, otherwise ssh host
     private var inFlight = Set<String>()
     private var lastTicks: [String: [UInt32]] = [:]
+    private var lastEnergy: [String: (date: Date, joules: [String: Double])] = [:]
+    private var lastProcessRead: [String: Date] = [:]
+    /// The process list is read only for the machine page on screen, and at most this often.
+    static let processInterval: TimeInterval = 6
     private let notifier = Notifier()
     private var lastStates: [String: RawState] = [:]
     /// Transitions wait a few seconds before notifying, so a brief flicker stays silent.
@@ -34,6 +51,7 @@ final class Store: ObservableObject {
     private let baseline: Double
 
     init() {
+        defaults.register(defaults: ["notifications": true, "pricePerKWh": 0.30])
         seen = defaults.dictionary(forKey: "seen") as? [String: Double] ?? [:]
         if defaults.object(forKey: "baseline") == nil {
             defaults.set(Date().timeIntervalSince1970, forKey: "baseline")
@@ -49,7 +67,7 @@ final class Store: ObservableObject {
     // MARK: Polling
 
     func start() {
-        defaults.register(defaults: ["notifications": true])
+        recordsHistory = true
         notifier.onOpen = { [weak self] id in
             guard let self, let s = self.sessions.first(where: { $0.id == id }) else { return }
             self.open(s)
@@ -84,15 +102,35 @@ final class Store: ObservableObject {
                 hostErrors[stale] = nil
                 metrics[stale] = nil
                 models[stale] = nil
+                status[stale] = nil
+                processes[stale] = nil
             }
             hosts.forEach { probe(host: $0) }
         }
         // Keep a sparse history in the background; sample every tick for the page on screen.
-        for key in [""] + hosts where tickCount % 5 == 0 || (panelVisible && page == .machine(key)) {
+        for key in [""] + hosts
+        where tickCount % 5 == 0 || dashboardLive || (panelVisible && page == .machine(key)) {
             sample(key)
         }
+        // History from the hosts' own recorders every five minutes, token use every half hour.
+        if tickCount % 150 == 5 { syncHistory(usage: tickCount % 900 == 5) }
         tickCount += 1
     }
+
+    /// Brings the stored history up to date in the background, then announces it.
+    func syncHistory(usage: Bool) {
+        let hosts = remoteHosts
+        historyQueue.async { [history, usageHistory] in
+            hosts.forEach { history.fetch(host: $0) }
+            if usage {
+                usageHistory.refresh(host: nil)
+                hosts.forEach { usageHistory.refresh(host: $0) }
+            }
+            DispatchQueue.main.async { self.historyVersion += 1 }
+        }
+    }
+
+    var electricityPrice: Double { defaults.double(forKey: "pricePerKWh") }
 
     static let historyWindow: TimeInterval = 15 * 60
 
@@ -100,8 +138,12 @@ final class Store: ObservableObject {
         let flight = "metrics:" + key
         guard !inFlight.contains(flight) else { return }
         inFlight.insert(flight)
+        let now = Date()
+        let withProcesses = (dashboardLive || (panelVisible && page == .machine(key)))
+            && now.timeIntervalSince(lastProcessRead[key] ?? .distantPast) >= Self.processInterval
+        if withProcesses { lastProcessRead[key] = now }
         probeQueue.async {
-            let reading = Metrics.read(host: key.isEmpty ? nil : key)
+            let reading = Metrics.read(host: key.isEmpty ? nil : key, processes: withProcesses)
             DispatchQueue.main.async {
                 self.inFlight.remove(flight)
                 guard let reading else { return }
@@ -117,12 +159,31 @@ final class Store: ObservableObject {
             lastTicks[key] = new
         }
         let now = Date()
+        var power: PowerSample?
+        if let reading = r.power {
+            let previous = lastEnergy[key]
+            power = PowerSample.from(reading, previous: previous?.joules,
+                                     seconds: previous.map { now.timeIntervalSince($0.date) } ?? 0)
+            if let joules = reading.energy { lastEnergy[key] = (now, joules) }
+        }
+        let sample = MetricSample(date: now, cpu: cpu, gpu: r.gpu, temp: r.temp,
+                                  memUsed: r.memUsed, memTotal: r.memTotal, power: power)
+        if recordsHistory {
+            var loads: [AgentKind: AgentLoad] = [:]
+            for (name, pair) in r.agents ?? [:] where pair.count == 2 {
+                if let agent = AgentKind(rawValue: name) { loads[agent] = AgentLoad(count: Int(pair[0]), cpu: pair[1]) }
+            }
+            if let row = averagers[key, default: MinuteAverager()].add(sample, agents: loads) {
+                historyQueue.async { [history = self.history] in history.append(row, key: key) }
+            }
+        }
         var history = metrics[key] ?? []
-        history.append(MetricSample(date: now, cpu: cpu, gpu: r.gpu, temp: r.temp,
-                                    memUsed: r.memUsed, memTotal: r.memTotal))
+        history.append(sample)
         history.removeAll { now.timeIntervalSince($0.date) > Self.historyWindow }
         metrics[key] = history
         if let found = r.models, found != models[key] { models[key] = found }
+        if r.status != status[key] { status[key] = r.status }
+        if let found = r.processes, found != processes[key] { processes[key] = found }
     }
 
     private func probe(host: String?) {
@@ -214,8 +275,8 @@ final class Store: ObservableObject {
         usage = usageScanner.scan()
         // Two readings a moment apart, so CPU has a delta to show.
         for key in [""] + remoteHosts {
-            for _ in 0..<2 {
-                if let r = Metrics.read(host: key.isEmpty ? nil : key) { record(r, key: key) }
+            for pass in 0..<2 {
+                if let r = Metrics.read(host: key.isEmpty ? nil : key, processes: pass == 1) { record(r, key: key) }
                 Thread.sleep(forTimeInterval: 0.5)
             }
         }

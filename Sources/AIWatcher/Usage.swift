@@ -128,6 +128,7 @@ func shortTokens(_ n: Int) -> String {
     case ..<10_000: return String(format: "%.1fk", Double(n) / 1000)
     case ..<1_000_000: return "\(n / 1000)k"
     case ..<10_000_000: return String(format: "%.1fM", Double(n) / 1_000_000)
-    default: return "\(n / 1_000_000)M"
+    case ..<1_000_000_000: return "\(n / 1_000_000)M"
+    default: return String(format: "%.1fB", Double(n) / 1_000_000_000)
     }
 }
