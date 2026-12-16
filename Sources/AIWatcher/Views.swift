@@ -161,6 +161,7 @@ struct PanelView: View {
 
     private func list(_ groups: [SessionGroup], hidden: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let limits = store.planLimits { PlanLimitsCard(limits: limits, now: now) }
             UsageLine(usage: store.usage)
             if groups.isEmpty {
                 Text("No open sessions")
@@ -318,6 +319,62 @@ struct SettingsView: View {
 // MARK: Sessions
 
 /// Token totals across every Claude Code session on this Mac, on one line.
+struct PlanLimitsCard: View {
+    let limits: PlanLimits
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("CLAUDE PLAN").font(Theme.label(9)).kerning(1).foregroundStyle(Theme.dim)
+                Spacer()
+                Text("as of \(age)").font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.quiet)
+                    .help("Claude Code's last reading of your plan usage (the same figures as Account & usage). "
+                          + "It refreshes while Claude Code is in use.")
+            }
+            ForEach(limits.items) { row($0) }
+        }
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+    }
+
+    private func row(_ l: PlanLimit) -> some View {
+        let color = l.percent >= 90 ? Theme.accent : (l.percent >= 75 ? Theme.accent.opacity(0.75) : Theme.warn)
+        return HStack(spacing: 8) {
+            Text(l.label).font(.system(size: 10)).foregroundStyle(Theme.dim)
+                .frame(width: 104, alignment: .leading).lineLimit(1)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(color).frame(width: max(2, g.size.width * l.percent / 100))
+                }
+            }
+            .frame(height: 4)
+            Text("\(Int(l.percent.rounded()))%").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(color).frame(width: 34, alignment: .trailing)
+            Text(reset(l.resetsAt)).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.quiet)
+                .frame(width: 70, alignment: .trailing).lineLimit(1)
+        }
+        .help(l.resetsAt.map { "Resets \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
+    }
+
+    private var age: String {
+        let s = max(0, now.timeIntervalSince(limits.fetched))
+        if s < 90 { return "just now" }
+        if s < 5400 { return "\(Int(s / 60)) min ago" }
+        if s < 2 * 86400 { return "\(Int(s / 3600)) h ago" }
+        return "\(Int(s / 86400)) d ago"
+    }
+
+    private func reset(_ d: Date?) -> String {
+        guard let d else { return "" }
+        let s = d.timeIntervalSince(now)
+        if s <= 0 { return "reset" }
+        if s < 3600 { return "in \(Int(s / 60)) min" }
+        if s < 86400 { return "in \(Int(s / 3600)) h \(Int(s.truncatingRemainder(dividingBy: 3600) / 60)) m" }
+        return d.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    }
+}
+
 struct UsageLine: View {
     let usage: UsageSummary
 

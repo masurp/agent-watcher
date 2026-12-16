@@ -8,6 +8,7 @@ final class Store: ObservableObject {
     @Published private(set) var metrics: [String: [MetricSample]] = [:]   // "" = this Mac
     @Published var page: Page = .sessions
     @Published private(set) var usage = UsageSummary()
+    @Published private(set) var planLimits: PlanLimits?
     @Published private(set) var models: [String: [LocalModel]] = [:]       // "" = this Mac
     @Published private(set) var status: [String: MachineStatus] = [:]
     @Published private(set) var processes: [String: [ProcessGroup]] = [:]
@@ -93,6 +94,12 @@ final class Store: ObservableObject {
             usageQueue.async { [usageScanner] in
                 let summary = usageScanner.scan()
                 DispatchQueue.main.async { if summary != self.usage { self.usage = summary } }
+            }
+        }
+        if tickCount % 10 == 1 {
+            usageQueue.async {
+                let limits = PlanLimitsReader.read()
+                DispatchQueue.main.async { if limits != self.planLimits { self.planLimits = limits } }
             }
         }
         let hosts = remoteHosts
@@ -273,6 +280,7 @@ final class Store: ObservableObject {
             apply(Probe.run(host: host, kinds: ["claude", "pi", "hermes"]), key: host)
         }
         usage = usageScanner.scan()
+        planLimits = PlanLimitsReader.read()
         // Two readings a moment apart, so CPU has a delta to show.
         for key in [""] + remoteHosts {
             for pass in 0..<2 {

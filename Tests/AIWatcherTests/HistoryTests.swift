@@ -251,3 +251,34 @@ final class ModelSplitTests: XCTestCase {
         XCTAssertEqual(pi.tokenSeries, ["inkling", "qwen4", DashboardSummary.otherModels])
     }
 }
+
+final class PlanLimitsTests: XCTestCase {
+    private let now = ISO8601DateFormatter().date(from: "2026-12-16T12:00:00Z")!
+
+    func testReadsLimitsArray() throws {
+        let json = """
+        {"cachedUsageUtilization":{"fetchedAtMs":1797418906139,"utilization":{"limits":[
+          {"kind":"session","percent":53,"percent_precise":52.4,"resets_at":"2026-12-16T13:10:00.091579+00:00","scope":null},
+          {"kind":"weekly_all","percent":7,"resets_at":"2026-12-23T02:00:00+00:00","scope":null},
+          {"kind":"weekly_scoped","percent":13,"percent_precise":12.7,"resets_at":"2026-12-23T02:00:00+00:00",
+           "scope":{"model":{"display_name":"Fable"}}}]}}}
+        """
+        let l = try XCTUnwrap(PlanLimitsReader.parse(Data(json.utf8), now: now))
+        XCTAssertEqual(l.items.map(\.label), ["Session (5 h)", "Week · all models", "Week · Fable"])
+        XCTAssertEqual(l.items.map(\.percent), [52.4, 7, 12.7])
+        XCTAssertEqual(l.fetched.timeIntervalSince1970, 1797418906.139, accuracy: 0.01)
+    }
+
+    func testResetWindowCountsAsZero() throws {
+        let json = """
+        {"cachedUsageUtilization":{"utilization":{"five_hour":{"utilization":80,"resets_at":"2026-12-16T11:00:00+00:00"},
+          "seven_day":{"utilization":30,"resets_at":"2026-12-20T11:00:00+00:00"}}}}
+        """
+        let l = try XCTUnwrap(PlanLimitsReader.parse(Data(json.utf8), now: now))
+        XCTAssertEqual(l.items.map(\.percent), [0, 30])
+    }
+
+    func testNoCacheGivesNil() {
+        XCTAssertNil(PlanLimitsReader.parse(Data(#"{"other":1}"#.utf8), now: now))
+    }
+}

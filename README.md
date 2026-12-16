@@ -18,6 +18,7 @@ The menu bar icon shows how many sessions need your attention. Click it to see t
 - **Click to open:** opens the session's folder in VS Code, over Remote-SSH for remote sessions.
 - **Notifications** when a session finishes or gets blocked on you, with a different sound for "needs your input". Clicking a notification opens that session.
 - **Stale-session cleanup:** sessions idle for more than 12 hours fold away behind a bar that shows how many there are and how much memory they hold. You can end idle Claude Code sessions from there; the chat stays in history and can be resumed.
+- **Claude plan limits:** how much of your plan's current session (5 hours) and weekly limits is used, with the time each resets: the same figures as Claude Code's Account & usage screen. AI Watcher reads them from the copy Claude Code keeps in `~/.claude.json`. It needs no login or network, and it is as fresh as Claude Code's last check, shown as "as of".
 - **Token usage:** Claude Code tokens used on this Mac over the last 5 hours, today and the last 7 days.
 
 **Machines**
@@ -142,7 +143,7 @@ Notifications include the session's title and a line of the agent's last message
 
 ## Limitations
 
-- **Claude limits:** AI Watcher shows token counts, not how close you are to your Claude plan's 5-hour or weekly limits. Claude Code doesn't store those on disk.
+- **Claude limits:** the plan limits are Claude Code's last reading. When Claude Code hasn't run for a while they can be out of date; a window whose reset time has passed shows 0%.
 - **Token counts:** the line at the top of the session list covers Claude Code on the Mac running the app only. The dashboard's history covers Claude Code and pi on every watched machine.
 - **Hours running:** an agent counts as running while one of its processes is open, whether or not it is doing anything. Claude Code uses almost no CPU while it works, so process activity can't tell the two apart; replies per day is the better measure of use.
 - **Dashboard and the Dock:** while the dashboard window is open, the app shows a Dock icon.

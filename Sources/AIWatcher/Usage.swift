@@ -132,3 +132,75 @@ func shortTokens(_ n: Int) -> String {
     default: return String(format: "%.1fB", Double(n) / 1_000_000_000)
     }
 }
+
+/// One of the plan's usage limits, as Claude Code's Account & usage screen shows it.
+struct PlanLimit: Equatable, Identifiable {
+    var id: String
+    var label: String
+    var percent: Double     // 0–100
+    var resetsAt: Date?
+}
+
+struct PlanLimits: Equatable {
+    var fetched: Date
+    var items: [PlanLimit]
+}
+
+/// Claude Code keeps the last usage figures it fetched from the account in
+/// ~/.claude.json (`cachedUsageUtilization`). Reading that file needs no
+/// credentials and no network; it is as fresh as Claude Code's last fetch.
+enum PlanLimitsReader {
+    static let path = NSHomeDirectory() + "/.claude.json"
+
+    static func read(now: Date = Date()) -> PlanLimits? {
+        guard let data = FileManager.default.contents(atPath: path) else { return nil }
+        return parse(data, now: now)
+    }
+
+    static func parse(_ data: Data, now: Date = Date()) -> PlanLimits? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let cache = root["cachedUsageUtilization"] as? [String: Any],
+              let util = cache["utilization"] as? [String: Any] else { return nil }
+        let fetched = (cache["fetchedAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? now
+
+        var items: [PlanLimit] = []
+        if let limits = util["limits"] as? [[String: Any]] {
+            for (i, l) in limits.enumerated() {
+                let kind = l["kind"] as? String ?? "limit"
+                let scope = ((l["scope"] as? [String: Any])?["model"] as? [String: Any])?["display_name"] as? String
+                let label: String
+                switch kind {
+                case "session": label = "Session (5 h)"
+                case "weekly_all": label = "Week · all models"
+                case "weekly_scoped": label = "Week · \(scope ?? "model")"
+                default: label = kind.replacingOccurrences(of: "_", with: " ").capitalized
+                }
+                let pct = (l["percent_precise"] as? Double) ?? (l["percent"] as? Double) ?? 0
+                items.append(limit(id: "\(kind)-\(scope ?? "")-\(i)", label: label, percent: pct,
+                                   resets: l["resets_at"] as? String, now: now))
+            }
+        } else {
+            for (key, label) in [("five_hour", "Session (5 h)"), ("seven_day", "Week · all models")] {
+                guard let w = util[key] as? [String: Any] else { continue }
+                let pct = (w["utilization_precise"] as? Double) ?? (w["utilization"] as? Double) ?? 0
+                items.append(limit(id: key, label: label, percent: pct, resets: w["resets_at"] as? String, now: now))
+            }
+        }
+        return items.isEmpty ? nil : PlanLimits(fetched: fetched, items: items)
+    }
+
+    /// A window that has reset since Claude Code last looked starts again at zero.
+    private static func limit(id: String, label: String, percent: Double, resets: String?, now: Date) -> PlanLimit {
+        let date = resets.flatMap(parseDate)
+        let pct = (date.map { $0 <= now } ?? false) ? 0 : min(100, max(0, percent))
+        return PlanLimit(id: id, label: label, percent: pct, resetsAt: date)
+    }
+
+    private static func parseDate(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
+    }
+}
