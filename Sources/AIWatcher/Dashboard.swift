@@ -18,10 +18,19 @@ enum Dashboard {
 
     static let light = Color(red: 0.79, green: 0.81, blue: 0.84)
 
-    /// The same hue, darker: for an agent's second model.
-    static func darker(_ color: Color) -> Color {
-        let c = NSColor(color).usingColorSpace(.sRGB) ?? .gray
-        return Color(red: c.redComponent * 0.58, green: c.greenComponent * 0.58, blue: c.blueComponent * 0.58)
+    /// Colours for the models of an agent in the token chart: the largest keeps the agent's colour,
+    /// the second gets its own clearly distinct hue, so shades are never told apart.
+    static let claudeSecond = Color(red: 1.0, green: 0.55, blue: 0.85)    // pink
+    static let piSecond = Color(red: 0.5, green: 0.85, blue: 0.55)       // green
+
+    static func modelColor(_ agent: AgentKind, _ n: Int) -> Color {
+        switch (agent, n) {
+        case (.claude, 0): return Theme.accent
+        case (.claude, 1): return claudeSecond
+        case (.pi, 0): return Theme.warn
+        case (.pi, 1): return piSecond
+        default: return grey
+        }
     }
     static let grey = Color(red: 0.43, green: 0.45, blue: 0.48)
     static let ranked: [Color] = [Theme.accent, Theme.warn, light]
@@ -31,6 +40,7 @@ enum Dashboard {
 final class DashboardModel: ObservableObject {
     @Published var range: DashRange = .week
     @Published var agents: Set<AgentKind> = [.claude, .pi, .hermes]
+    @Published var machine: String? = nil   // nil: every machine; otherwise one machine's key ("" is this Mac)
     @Published var split: TokenSplit = .agent
     @Published private(set) var summary = DashboardSummary()
     @Published private(set) var loaded = false
@@ -38,10 +48,17 @@ final class DashboardModel: ObservableObject {
     private let queue = DispatchQueue(label: "aiwatcher.dashboard", qos: .userInitiated)
     private var generation = 0
 
+    /// The machine keys the figures are worked out from: all, or the one selected.
+    func keys(store: Store) -> [String] {
+        let all = [""] + store.remoteHosts
+        guard let machine, all.contains(machine) else { return all }
+        return [machine]
+    }
+
     func update(store: Store) {
         generation += 1
         let (mine, range, agents, split) = (generation, self.range, self.agents, self.split)
-        let keys = [""] + store.remoteHosts
+        let keys = keys(store: store)
         let price = store.electricityPrice
         queue.async { [history = store.history, usage = store.usageHistory] in
             let summary = Self.load(history: history, usage: usage, keys: keys, range: range,
@@ -89,7 +106,8 @@ struct DashboardView: View {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     GeometryReader { geo in
                         ScrollView([.horizontal, .vertical]) {
-                            LivePage(store: store, now: context.date).frame(minWidth: geo.size.width)
+                            LivePage(store: store, now: context.date, machine: model.machine)
+                                .frame(minWidth: geo.size.width)
                         }
                     }
                 }
@@ -110,13 +128,15 @@ struct DashboardView: View {
         .onDisappear { store.dashboardLive = false }
         .onChange(of: tab) { _, new in store.dashboardLive = new == .live }
         .onChange(of: model.range) { _, _ in model.update(store: store) }
+        .onChange(of: model.machine) { _, _ in model.update(store: store) }
         .onChange(of: model.agents) { _, _ in model.update(store: store) }
         .onChange(of: model.split) { _, _ in model.update(store: store) }
         .onChange(of: store.historyVersion) { _, _ in model.update(store: store) }
     }
 
     private var bar: some View {
-        HStack(spacing: 14) {
+        let allKeys = [""] + store.remoteHosts      // the toggle shows every machine, always
+        return HStack(spacing: 14) {
             Text("AI WATCHER")
                 .font(.system(size: 14, weight: .heavy, design: .monospaced)).kerning(2)
                 .foregroundStyle(Theme.accent)
@@ -126,6 +146,16 @@ struct DashboardView: View {
                 }
             }
             Spacer()
+            Text("MACHINES").font(Theme.label(9)).kerning(1).foregroundStyle(Theme.quiet)
+            HStack(spacing: 6) {
+                ForEach(allKeys, id: \.self) { key in
+                    PillButton(title: DashboardSummary.machineName(key), selected: model.machine == key) {
+                        model.machine = key
+                    }
+                }
+                PillButton(title: "All", selected: model.machine == nil) { model.machine = nil }
+            }
+            Rectangle().fill(Theme.faint).frame(width: 1, height: 18)
             if tab == .history {
                 HStack(spacing: 6) {
                     ForEach(HistoryRow.agentOrder, id: \.self) { agent in
@@ -212,12 +242,15 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
 struct LivePage: View {
     @ObservedObject var store: Store
     var now: Date
+    var machine: String? = nil        // nil: every machine; otherwise one machine's key
 
     var body: some View {
+        let keys = machine.map { [$0] } ?? [""] + store.remoteHosts
         HStack(alignment: .top, spacing: 16) {
-            column("SESSIONS", .sessions)
-            column("THIS MAC", .machine(""))
-            ForEach(store.remoteHosts, id: \.self) { host in column(host.uppercased(), .machine(host)) }
+            if machine == nil { column("SESSIONS", .sessions) }
+            ForEach(keys, id: \.self) { key in
+                column(key.isEmpty ? "THIS MAC" : key.uppercased(), .machine(key))
+            }
         }
         .padding(16)
     }
@@ -340,14 +373,13 @@ struct HistoryPage: View {
 
     private func tokenColors(_ s: DashboardSummary) -> [Color] {
         if model.split == .model {
-            // A model takes its agent's colour, the second model of an agent a darker shade of it.
+            // A model takes its agent's colour; an agent's smaller models get their own distinct hues.
             var seen: [AgentKind: Int] = [:]
             return s.tokenSeries.map { name in
                 guard let agent = s.models.first(where: { $0.name == name })?.agent else { return Dashboard.grey }
                 let n = seen[agent, default: 0]
                 seen[agent] = n + 1
-                let base = Dashboard.color(agent.title)
-                return n == 0 ? base : Dashboard.darker(base)
+                return Dashboard.modelColor(agent, n)
             }
         }
         return s.tokenSeries.map { Dashboard.color($0) }
@@ -422,7 +454,7 @@ enum Info {
         "The energy of \(span) times the electricity price, \(String(format: "€%.2f", price)) per kWh. Change the price in the panel's settings (gear icon). Like the energy, a lower bound."
     }
 
-    static let tokenChart = "The token figure above, per bar. Split by agent, by kind (cache reads included), or by model: the two largest models of each selected agent, the rest as Other. A model has its agent's colour (red Claude, yellow pi), its second model a darker shade."
+    static let tokenChart = "The token figure above, per bar. Split by agent, by kind (cache reads included), or by model: the two largest models of each selected agent, the rest as Other. A model keeps its agent's colour (Claude red, pi yellow); each agent's smaller model gets its own hue (Claude's pink, pi's green). Hover a bar to see each series' exact value." 
     static let replyChart = "Model replies per bar, per agent: the clearest measure of how much each agent was used."
     static let sessionChart = "Sessions (chats and subagents) with at least one reply in the bar's hour, day or week."
     static let running = "Hours in which a process of the agent was open on either machine, from the once-a-minute history. Open is not busy: Claude Code uses almost no CPU while it works, so this can't tell the two apart. It is the only measure for Hermes, whose files can't be read."
@@ -573,6 +605,42 @@ struct HoverNote: View {
     }
 }
 
+extension HoverNote {
+    /// The note near the hovered date, kept fully inside the chart's plot area.
+    func placed(at date: Date, proxy: ChartProxy, unit: Calendar.Component) -> some View {
+        HoverPlacement(note: self, date: date, proxy: proxy, unit: unit)
+    }
+}
+
+private struct NoteSizeKey: PreferenceKey {
+    static var defaultValue = CGSize.zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+private struct HoverPlacement: View {
+    let note: HoverNote
+    let date: Date
+    let proxy: ChartProxy
+    let unit: Calendar.Component
+    @State private var size = CGSize.zero
+
+    var body: some View {
+        GeometryReader { geo in
+            if let x = proxy.position(forX: DashboardSummary.barStart(date, unit: unit, calendar: .current)) {
+                note
+                    .fixedSize()
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: NoteSizeKey.self, value: g.size)
+                    })
+                    .onPreferenceChange(NoteSizeKey.self) { size = $0 }
+                    .position(x: min(max(x, size.width / 2 + 4), geo.size.width - size.width / 2 - 4),
+                              y: size.height / 2 + 6)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 private func timeLabel(_ date: Date, unit: Calendar.Component) -> String {
     switch unit {
     case .hour: return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
@@ -608,23 +676,22 @@ struct TimeBars: View {
                         .cornerRadius(2)
                         .opacity(slot == nil || p.date == slot ? 1 : 0.45)
                 }
-                if let slot, !under.isEmpty {
-                    RuleMark(x: .value("Time", slot, unit: unit))
-                        .foregroundStyle(.clear)
-                        .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            HoverNote(title: timeLabel(slot, unit: unit), rows: order.compactMap { name in
-                                under.first { $0.series == name }.map {
-                                    (name, colors[order.firstIndex(of: name) ?? 0], format($0.value))
-                                }
-                            })
-                        }
-                }
             }
             .chartForegroundStyleScale(domain: order, range: colors)
             // The last bar is the current hour, day or week: the axis runs to its end, so it fits.
             .chartXScale(domain: DashboardSummary.barStart(start, unit: unit, calendar: .current)...barEnd)
             .chartPlotStyle { $0.clipped() }
             .chartXSelection(value: $hover)
+            .chartOverlay { proxy in
+                if let slot, !under.isEmpty {
+                    HoverNote(title: timeLabel(slot, unit: unit), rows: order.compactMap { name in
+                        under.first { $0.series == name }.map {
+                            (name, colors[order.firstIndex(of: name) ?? 0], format($0.value))
+                        }
+                    })
+                    .placed(at: slot, proxy: proxy, unit: unit)
+                }
+            }
             .chartYAxis { valueAxis(format) }
             .chartXAxis { barAxis() }
             .chartLegend(order.count > 1 ? .visible : .hidden)
@@ -673,12 +740,6 @@ struct TimeLines: View {
                 if let at = under.first?.date {
                     RuleMark(x: .value("Time", at))
                         .foregroundStyle(Color.white.opacity(0.25)).lineStyle(StrokeStyle(lineWidth: 1))
-                        .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            HoverNote(title: at.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()),
-                                      rows: under.map { p in
-                                          (p.series, colors[order.firstIndex(of: p.series) ?? 0], format(p.value))
-                                      })
-                        }
                     ForEach(under) { p in
                         PointMark(x: .value("Time", p.date), y: .value("Value", p.value))
                             .foregroundStyle(by: .value("Series", p.series)).symbolSize(40)
@@ -689,6 +750,15 @@ struct TimeLines: View {
             .chartXScale(domain: start...end)
             .chartPlotStyle { $0.clipped() }
             .chartXSelection(value: $hover)
+            .chartOverlay { proxy in
+                if let at = under.first?.date {
+                    HoverNote(title: at.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()),
+                              rows: under.map { p in
+                                  (p.series, colors[order.firstIndex(of: p.series) ?? 0], format(p.value))
+                              })
+                    .placed(at: at, proxy: proxy, unit: .hour)
+                }
+            }
             .chartYAxis { valueAxis(format) }
             .chartXAxis { timeAxis() }
             .chartLegend(order.count > 1 ? .visible : .hidden)
