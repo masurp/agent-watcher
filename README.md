@@ -76,17 +76,19 @@ The rule covers only that command with those arguments, not `powermetrics` in ge
 
 **Dashboard**
 
-The expand button in the panel's header opens a full-screen window with two pages:
+The expand button in the panel's header opens the dashboard in its own window (the green button makes it full screen). It has two pages:
 
 - **Live:** the session list and every machine page side by side.
-- **History:** what happened over the last 24 hours, 7, 30 or 90 days, or year, filterable by agent (Claude, pi, Hermes):
+- **History:** what happened over the last 24 hours, 7, 30 or 90 days, the last year, or everything recorded ("All"), filterable by agent (Claude, pi, Hermes):
   - **Tokens** per hour, day or week, split by agent, by kind (input, cache writes, output, cache reads) or by model, with totals, the number of model replies and the number of sessions.
   - **How often each agent was used:** replies and sessions per day for Claude Code and pi, and hours running per day for all three. Hours running is the only measure for Hermes, whose files can't be read.
-  - **Tokens by model and by project.**
+  - **Tokens by model and by project:** every model used, with its agent and number of replies. Split by model, the token chart shows the two largest models of each agent, so local pi models appear beside Claude's much larger counts.
   - **Power and energy:** watts over time per machine, kWh per day, and what that energy cost at the electricity price set in settings (default €0.30 per kWh).
   - **CPU, GPU, temperature and memory** over time per machine.
 
-  Pointing at a chart shows the values at that time.
+  - **Energy and cost:** a table of kWh and cost per machine for the last 24 hours, 7 days, 30 days and everything recorded, with how much of each span was measured, the average draw, and a year's energy and cost at the current pace; plus kWh per week over the last 12 weeks.
+
+  Pointing at a chart shows the values at that time. Pointing at the ⓘ next to a figure explains how it is worked out.
 
 History starts when you first run this version: machine measurements are recorded from then on. Token history also reaches back over every Claude Code and pi session file that still exists.
 

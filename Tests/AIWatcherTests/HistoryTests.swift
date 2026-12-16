@@ -193,3 +193,61 @@ final class UsageHistoryTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(UsageFile.self, from: JSONEncoder().encode(file)), file)
     }
 }
+
+final class EnergyOverviewTests: XCTestCase {
+    private var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    // 2026-12-10 12:00 UTC, as in DashboardSummaryTests.
+    private let now = Date(timeIntervalSince1970: 20797 * 86400 + 12 * 3600)
+
+    func testSpansCoverageAndPace() {
+        let end = now.timeIntervalSince1970
+        // The Mac: 60 minutes at 60 W ending now = 0.06 kWh, all inside the last 24 hours.
+        let mac = (1...60).map { HistoryRow(time: end - Double($0 * 60), watts: 60) }
+        // The Studio: 10 W chip power every minute for the last 2 days = 2880 minutes = 0.48 kWh.
+        let studio = (1...2880).map { HistoryRow(time: end - Double($0 * 60), watts: 10, chipOnly: true) }
+        let o = EnergyOverview.make(rows: ["": mac, "studio": studio], keys: ["", "studio"], now: now, price: 0.5, calendar: utc)
+        XCTAssertEqual(o.chipOnly, ["studio"])
+        let day = o.spans[0], all = o.spans[3]
+        XCTAssertEqual(day.kWh["This Mac"]!, 0.06, accuracy: 1e-9)
+        XCTAssertEqual(day.kWh["studio"]!, 0.24, accuracy: 1e-9)       // 1440 minutes of the 2880
+        XCTAssertEqual(day.measuredHours["This Mac"]!, 1, accuracy: 1e-9)
+        XCTAssertEqual(all.kWh["studio"]!, 0.48, accuracy: 1e-9)
+        XCTAssertEqual(all.total, 0.54, accuracy: 1e-9)
+        XCTAssertEqual(o.averageWatts["studio"]!, 10, accuracy: 1e-9)
+        // Pace: 0.48 kWh over (2880 - 1) minutes of history, about 2 days -> 0.24 kWh a day -> ~87.6 kWh a year.
+        XCTAssertEqual(o.perYear["studio"]!, 0.48 / (2879.0 / 1440) * 365, accuracy: 1e-6)
+        // Weekly totals add up to everything in the last 12 weeks.
+        XCTAssertEqual(o.weeks.map(\.value).reduce(0, +), 0.54, accuracy: 1e-9)
+    }
+
+    func testAnOccasionalChipReadingDoesNotMakeAMachineChipOnly() {
+        let rows = (0..<10).map { HistoryRow(time: Double($0 * 60), watts: 12, chipOnly: $0 < 3) }
+        XCTAssertFalse(HistoryMath.mostlyChipOnly(rows))                // 3 of 10
+        XCTAssertTrue(HistoryMath.mostlyChipOnly(rows.map { var r = $0; r.chipOnly = true; return r }))
+        XCTAssertFalse(HistoryMath.mostlyChipOnly([HistoryRow(time: 0, chipOnly: true)]))   // no watts at all
+    }
+}
+
+final class ModelSplitTests: XCTestCase {
+    func testEachAgentKeepsItsTwoLargestModels() {
+        let now = Date(timeIntervalSince1970: 20797 * 86400 + 12 * 3600)
+        let hour = Double(20797 * 86400)
+        func e(_ agent: AgentKind, _ model: String, _ tokens: Int) -> UsageEvent {
+            UsageEvent(host: "", agent: agent, session: model, project: "p",
+                       row: UsageRow(hour: hour, model: model, input: tokens, messages: 1))
+        }
+        // Claude's three models all dwarf pi's: pi's two largest must still get their own series.
+        let events = [e(.claude, "fable", 9_000_000), e(.claude, "opus", 5_000_000), e(.claude, "haiku", 100_000),
+                      e(.pi, "inkling", 900_000), e(.pi, "qwen4", 190_000), e(.pi, "gemma", 40_000),
+                      e(.claude, "<synthetic>", 0)]
+        let s = DashboardSummary.make(events: events, rows: [:], keys: [""], range: .week, now: now,
+                                      agents: [.claude, .pi], split: .model, price: 0.3)
+        XCTAssertEqual(s.tokenSeries, ["fable", "opus", "inkling", "qwen4", DashboardSummary.otherModels])
+        XCTAssertEqual(s.models.map(\.name), ["fable", "opus", "inkling", "qwen4", "haiku", "gemma"])
+        XCTAssertEqual(s.models.first { $0.name == "qwen4" }?.agent, .pi)
+        // Only pi selected: its three models are all there.
+        let pi = DashboardSummary.make(events: events, rows: [:], keys: [""], range: .week, now: now,
+                                       agents: [.pi], split: .model, price: 0.3)
+        XCTAssertEqual(pi.tokenSeries, ["inkling", "qwen4", DashboardSummary.otherModels])
+    }
+}

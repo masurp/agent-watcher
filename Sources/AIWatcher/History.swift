@@ -221,6 +221,13 @@ enum HistoryMath {
         rows.compactMap(\.watts).reduce(0, +) / 60 / 1000
     }
 
+    /// Whether a machine's power figures are mostly the chip only. A whole-machine sensor that
+    /// misses a reading now and then falls back to the chip for that minute; that does not count.
+    static func mostlyChipOnly(_ rows: [HistoryRow]) -> Bool {
+        let measured = rows.filter { $0.watts != nil }
+        return !measured.isEmpty && measured.filter(\.chipOnly).count * 2 > measured.count
+    }
+
     /// Hours in which each agent had at least one process, on any of the machines given.
     static func runningHours(_ machines: [[HistoryRow]]) -> [AgentKind: Double] {
         var minutes: [AgentKind: Set<Int>] = [:]
