@@ -3,9 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>AI Watcher</string>
+    <string>Agent Watcher</string>
     <key>CFBundleDisplayName</key>
-    <string>AI Watcher</string>
+    <string>Agent Watcher</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>nl.masur.aiwatcher</string>
     <key>CFBundleExecutable</key>

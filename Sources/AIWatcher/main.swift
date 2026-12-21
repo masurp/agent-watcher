@@ -20,6 +20,7 @@ struct AIWatcherApp: App {
 }
 
 // Debug entry points:
+//   --make-iconset <dir>   write the app icon's PNGs for iconutil and exit
 //   --dump             print every detected session and exit
 //   --snapshot <png> [host]   render the panel offscreen and exit; with a host
 //                             ("local" or an ssh host) render that machine page
@@ -28,7 +29,13 @@ struct AIWatcherApp: App {
 //   --snapshot-dashboard <png> [live|history] [24h|7d|30d|90d|1y] [agent|type|model]
 //                             render a dashboard page offscreen from the stored history
 let arguments = CommandLine.arguments
-if arguments.contains("--dump") {
+if let i = arguments.firstIndex(of: "--make-iconset"), i + 1 < arguments.count {
+    // build.sh turns this into AppIcon.icns
+    MainActor.assumeIsolated {
+        do { try Brand.writeIconset(to: arguments[i + 1]) } catch { print("iconset: \(error)"); exit(1) }
+    }
+    exit(0)
+} else if arguments.contains("--dump") {
     let store = Store()
     store.loadOnce()
     for s in store.sessions.sorted(by: { $0.updatedAt > $1.updatedAt }) {

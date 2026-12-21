@@ -137,9 +137,12 @@ struct DashboardView: View {
     private var bar: some View {
         let allKeys = [""] + store.remoteHosts      // the toggle shows every machine, always
         return HStack(spacing: 14) {
-            Text("AI WATCHER")
-                .font(.system(size: 14, weight: .heavy, design: .monospaced)).kerning(2)
-                .foregroundStyle(Theme.accent)
+            HStack(spacing: 9) {
+                SessionRowsMark().frame(width: 26, height: 26)
+                Text("AGENT WATCHER")
+                    .font(.system(size: 18, weight: .heavy, design: .monospaced)).kerning(2)
+                    .foregroundStyle(Theme.accent)
+            }
             HStack(spacing: 6) {
                 ForEach(Tab.allCases, id: \.self) { t in
                     PillButton(title: t.rawValue, selected: tab == t) { tab = t }
@@ -215,7 +218,7 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
                                width: size.width, height: size.height)
             let w = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
-            w.title = "AI Watcher"
+            w.title = "Agent Watcher"
             w.isReleasedWhenClosed = false
             w.collectionBehavior = [.fullScreenPrimary]
             let hosting = NSHostingController(rootView: DashboardView(store: store))
@@ -442,7 +445,7 @@ enum Info {
         Electricity used in \(span) by both machines together, in kilowatt-hours. Each measured minute \
         counts at the watts measured in it (1 W for a minute is 1/60 Wh).
 
-        MacBook: the whole machine, measured only while AI Watcher runs on it.
+        MacBook: the whole machine, measured only while Agent Watcher runs on it.
         Studio: the chip only (CPU, GPU and Neural Engine), recorded every minute around the clock. \
         Memory, SSD, fans and power supply are not included; the whole machine uses more.
 
@@ -460,7 +463,7 @@ enum Info {
     static let running = "Hours in which a process of the agent was open on either machine, from the once-a-minute history. Open is not busy: Claude Code uses almost no CPU while it works, so this can't tell the two apart. It is the only measure for Hermes, whose files can't be read."
     static let models = "Every model used in the span by the selected agents, with its tokens (input, cache writes and output) and number of replies. Local models answer with far fewer tokens than Claude, so compare their replies too."
     static let projects = "Tokens per project folder, for the selected agents."
-    static let power = "Watts over time, averaged per point. MacBook: the whole machine, while AI Watcher runs. Studio: the chip only."
+    static let power = "Watts over time, averaged per point. MacBook: the whole machine, while Agent Watcher runs. Studio: the chip only."
     static let energyChart = "Energy per bar and machine, in kWh. Gaps in the measurements count as nothing."
 }
 
@@ -892,7 +895,7 @@ struct EnergySection: View {
         with the first measurement (\(since)).
 
         Each measured minute counts at the watts measured in it. "% measured" is how much of the span \
-        has measurements: the MacBook is measured only while AI Watcher runs on it, the Studio around \
+        has measurements: the MacBook is measured only while Agent Watcher runs on it, the Studio around \
         the clock by its recorder. Unmeasured minutes count as nothing, so the figures are lower bounds.
 
         Studio figures are the chip only (CPU, GPU and Neural Engine), not the whole machine.

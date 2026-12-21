@@ -1,4 +1,4 @@
-# AI Watcher
+# Agent Watcher
 
 A macOS menu bar app that shows all your open AI agent sessions in one place: which are working, which have finished and need a look, and which are waiting for your input. It watches [Claude Code](https://claude.com/claude-code), [pi](https://github.com/badlogic/pi-mono) and Hermes sessions, on your own Mac and on other Macs you reach over SSH.
 
@@ -18,7 +18,7 @@ The menu bar icon shows how many sessions need your attention. Click it to see t
 - **Click to open:** opens the session's folder in VS Code, over Remote-SSH for remote sessions.
 - **Notifications** when a session finishes or gets blocked on you, with a different sound for "needs your input". Clicking a notification opens that session.
 - **Stale-session cleanup:** sessions idle for more than 12 hours fold away behind a bar that shows how many there are and how much memory they hold. You can end idle Claude Code sessions from there; the chat stays in history and can be resumed.
-- **Claude plan limits:** how much of your plan's current session (5 hours) and weekly limits is used, with the time each resets: the same figures as Claude Code's Account & usage screen. AI Watcher reads them from the copy Claude Code keeps in `~/.claude.json`. It needs no login or network, and it is as fresh as Claude Code's last check, shown as "as of".
+- **Claude plan limits:** how much of your plan's current session (5 hours) and weekly limits is used, with the time each resets: the same figures as Claude Code's Account & usage screen. Agent Watcher reads them from the copy Claude Code keeps in `~/.claude.json`. It needs no login or network, and it is as fresh as Claude Code's last check, shown as "as of".
 - **Token usage:** Claude Code tokens used on this Mac over the last 5 hours, today and the last 7 days.
 
 **Machines**
@@ -44,21 +44,21 @@ One page per machine (this Mac and each SSH host) with:
 
 ```sh
 ./build.sh
-open "build/AI Watcher.app"
+open "build/Agent Watcher.app"
 ```
 
-`build.sh` compiles a release build and packages it as `build/AI Watcher.app`, signed ad hoc for local use. The app has no Dock icon; it lives only in the menu bar.
+`build.sh` compiles a release build and packages it as `build/Agent Watcher.app`, signed ad hoc for local use. The app draws its own icon during the build (`--make-iconset`), from the same mark as the menu bar glyph and the panel header: three session rows, each a status dot and a context bar, red for working, yellow for needs a look, grey for idle. The app has no Dock icon; it lives only in the menu bar.
 
-To keep it, move `AI Watcher.app` to `/Applications` and turn on **Launch at login** in its settings (the gear icon).
+To keep it, move `Agent Watcher.app` to `/Applications` and turn on **Launch at login** in its settings (the gear icon).
 
 **Can't see the icon?** On a MacBook with a notch, macOS hides menu bar icons that don't fit, without telling you. Hold ⌘ and drag other icons out of the menu bar or rearrange them, or use a menu bar manager such as [Ice](https://github.com/jordanbaird/Ice).
 
 ## Watching other machines
 
-AI Watcher can watch other Macs over SSH, for example a Mac Studio that runs local models. By itself it installs nothing on them: each poll pipes a small, read-only Python script over SSH and reads the result. The optional recorder is the one thing you can install there (see [Recording on another Mac around the clock](#recording-on-another-mac-around-the-clock)).
+Agent Watcher can watch other Macs over SSH, for example a Mac Studio that runs local models. By itself it installs nothing on them: each poll pipes a small, read-only Python script over SSH and reads the result. The optional recorder is the one thing you can install there (see [Recording on another Mac around the clock](#recording-on-another-mac-around-the-clock)).
 
 1. Set up key-based SSH login, so that `ssh <host>` connects without a password prompt. The host can be a name from `~/.ssh/config`.
-2. In AI Watcher, open settings (the gear icon) and enter the host under **SSH hosts**. Separate several hosts with commas.
+2. In Agent Watcher, open settings (the gear icon) and enter the host under **SSH hosts**. Separate several hosts with commas.
 
 The default host list is `studio`; replace it with your own. A host that can't be reached shows an error in the footer instead of breaking the list.
 
@@ -95,7 +95,7 @@ History starts when you first run this version: machine measurements are recorde
 
 ## How it works
 
-AI Watcher only reads files and process information that the agents already keep. It changes nothing of theirs, with one exception: ending a session when you ask it to. Its own history goes into its own folder (see [History](#history)).
+Agent Watcher only reads files and process information that the agents already keep. It changes nothing of theirs, with one exception: ending a session when you ask it to. Its own history goes into its own folder (see [History](#history)).
 
 | Agent | Where the data comes from |
 |---|---|
@@ -116,7 +116,7 @@ The machine page you have open refreshes every 2 seconds. With the panel closed,
 
 ### History
 
-The dashboard's history is kept in `~/Library/Application Support/AI Watcher/history/`:
+The dashboard's history is kept in `~/Library/Application Support/AI Watcher/history/` (the folder keeps the app's old name, so existing history carries over):
 
 - **Machine measurements:** one line per machine per minute (CPU, GPU, temperature, memory, watts, and how many Claude, pi and Hermes processes ran), about 20 MB per machine per year. The app writes the lines for the Mac it runs on, averaged from its own readings.
 - **Other machines:** without a recorder (see below), the app records them the same way, so their history has gaps whenever the app isn't running or can't reach them. With a recorder, the app copies the recorder's file every five minutes.
@@ -137,7 +137,7 @@ This copies the app's status script to `~/.aiwatcher/recorder.py` on that Mac an
 
 ## Privacy
 
-Everything stays on your machines, including the history. AI Watcher makes no network requests other than the SSH connections to hosts you list. It sends nothing to Anthropic or anyone else, and it does not touch your credentials.
+Everything stays on your machines, including the history. Agent Watcher makes no network requests other than the SSH connections to hosts you list. It sends nothing to Anthropic or anyone else, and it does not touch your credentials.
 
 Notifications include the session's title and a line of the agent's last message. If that matters to you, turn notifications off in settings or hide their previews in System Settings → Notifications.
 
@@ -168,21 +168,21 @@ A few command-line flags help when something looks wrong:
 
 ```sh
 # Print every detected session, model servers and token totals, then exit
-"build/AI Watcher.app/Contents/MacOS/AIWatcher" --dump
+"build/Agent Watcher.app/Contents/MacOS/AIWatcher" --dump
 
 # Render the panel to a PNG without opening it.
 # Add a host name ("local" or an SSH host) for that machine's page, or --older to expand stale sessions.
-"build/AI Watcher.app/Contents/MacOS/AIWatcher" --snapshot panel.png
+"build/Agent Watcher.app/Contents/MacOS/AIWatcher" --snapshot panel.png
 
 # Render a dashboard page to a PNG: "live", or "history" with a span (24h 7d 30d 90d 1y)
 # and a token split (agent type model)
-"build/AI Watcher.app/Contents/MacOS/AIWatcher" --snapshot-dashboard dash.png history 30d type
+"build/Agent Watcher.app/Contents/MacOS/AIWatcher" --snapshot-dashboard dash.png history 30d type
 
 # Fetch recorder history and scan token use once, and say what was found
-"build/AI Watcher.app/Contents/MacOS/AIWatcher" --sync
+"build/Agent Watcher.app/Contents/MacOS/AIWatcher" --sync
 
 # Show that a pinned panel keeps its top-right corner through resizes and moves
-"build/AI Watcher.app/Contents/MacOS/AIWatcher" --pin-check
+"build/Agent Watcher.app/Contents/MacOS/AIWatcher" --pin-check
 ```
 
 Set `AIWATCHER_DATA` to a folder to make the app read and write its history there instead of Application Support.
@@ -198,6 +198,7 @@ Window behaviour can't be seen from a terminal, so the app can be driven and obs
 | `Sources/AIWatcher/ClaudeLocalScanner.swift` | Reads local Claude Code sessions and transcripts |
 | `Sources/AIWatcher/Probe.swift` | Runs the session probe locally or over SSH; contains its Python script |
 | `Sources/AIWatcher/Metrics.swift` | Machine status (CPU, GPU, temperature, power, memory, processes, storage, battery) and model servers; contains its Python script |
+| `Sources/AIWatcher/Brand.swift` | The session-rows mark, drawn once for the app icon, the menu bar glyph and the panel header |
 | `Sources/AIWatcher/WindowPin.swift` | Keeps the panel in the top-right corner, under the menu bar, instead of under its icon |
 | `Sources/AIWatcher/DebugHook.swift` | Remote control and logging for debugging window behaviour |
 | `Sources/AIWatcher/Usage.swift` | Token totals from Claude Code transcripts |
@@ -218,4 +219,4 @@ Copyright © 2026 Philipp Masur.
 
 Licensed under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0). You may share and adapt this work for any purpose, including commercially, as long as you give appropriate credit, link to the license and indicate if changes were made. See [LICENSE](LICENSE) for the full legal text.
 
-AI Watcher is an independent project and is not affiliated with Anthropic, the pi project or Hermes.
+Agent Watcher is an independent project and is not affiliated with Anthropic, the pi project or Hermes.

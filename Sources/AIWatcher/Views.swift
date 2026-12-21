@@ -119,9 +119,12 @@ struct PanelView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("AI WATCHER")
-                    .font(.system(size: 14, weight: .heavy, design: .monospaced)).kerning(2)
-                    .foregroundStyle(Theme.accent)
+                HStack(spacing: 9) {
+                    SessionRowsMark().frame(width: 26, height: 26)
+                    Text("AGENT WATCHER")
+                        .font(.system(size: 18, weight: .heavy, design: .monospaced)).kerning(2)
+                        .foregroundStyle(Theme.accent)
+                }
                 Spacer()
                 if store.attentionCount > 0 {
                     Chip(text: "\(store.attentionCount) to look at", color: Theme.warn)
@@ -1001,10 +1004,8 @@ struct MenuBarLabel: View {
 
     var body: some View {
         let attention = store.attentionCount
-        let working = store.workingCount
         HStack(spacing: 3) {
-            Image(systemName: attention > 0 ? "exclamationmark.bubble.fill"
-                  : working > 0 ? "ellipsis.bubble" : "bubble")
+            Image(nsImage: Brand.menuImage(working: store.workingCount > 0, attention: attention > 0))
             if attention > 0 { Text("\(attention)") }
         }
     }

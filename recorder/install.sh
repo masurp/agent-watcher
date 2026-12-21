@@ -1,12 +1,12 @@
 #!/bin/sh
-# Installs (or with "remove" uninstalls) the AI Watcher recorder on another Mac.
+# Installs (or with "remove" uninstalls) the Agent Watcher recorder on another Mac.
 #
 #   recorder/install.sh <ssh-host>           install or update
 #   recorder/install.sh <ssh-host> remove    stop and delete it; the history file stays
 #
 # The recorder is the app's own status script, run once a minute by launchd. Each run
 # appends one line to ~/.aiwatcher/history.csv on that Mac, so its power, CPU, GPU,
-# temperature, memory and running agents are on record even while no AI Watcher is
+# temperature, memory and running agents are on record even while no Agent Watcher is
 # watching. The app fetches the file over ssh.
 set -eu
 
