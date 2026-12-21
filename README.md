@@ -4,6 +4,8 @@ A macOS menu bar app that shows all your open AI agent sessions in one place: wh
 
 The menu bar icon shows how many sessions need your attention. Click it to see the full list.
 
+> **Provided as is.** Agent Watcher is a personal tool, built for one setup (a MacBook and a Mac Studio) and shared in case it is useful to others. It relies on details that the agents and macOS don't promise to keep stable, such as Claude Code's cached usage figures and SwiftUI's menu bar window, so an update to either can break it. There is no support, and issues may go unanswered.
+
 ## Features
 
 **Sessions**
@@ -217,6 +219,6 @@ Window behaviour can't be seen from a terminal, so the app can be driven and obs
 
 Copyright © 2026 Philipp Masur.
 
-Licensed under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0). You may share and adapt this work for any purpose, including commercially, as long as you give appropriate credit, link to the license and indicate if changes were made. See [LICENSE](LICENSE) for the full legal text.
+Licensed under the [MIT License](LICENSE). You may use, copy, change and share the code for any purpose, including commercially, as long as copies keep the copyright notice and license text. It comes without warranty.
 
 Agent Watcher is an independent project and is not affiliated with Anthropic, the pi project or Hermes.
