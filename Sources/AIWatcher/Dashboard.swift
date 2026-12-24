@@ -32,7 +32,7 @@ enum Dashboard {
         default: return grey
         }
     }
-    static let grey = Color(red: 0.43, green: 0.45, blue: 0.48)
+    static let grey = Color(red: 0.56, green: 0.58, blue: 0.61)
     static let ranked: [Color] = [Theme.accent, Theme.warn, light]
 }
 
@@ -99,7 +99,7 @@ struct DashboardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            bar
+            DashboardBar(store: store, model: model, tab: $tab)
             Rectangle().fill(Theme.faint).frame(height: 1)
             switch tab {
             case .live:
@@ -115,9 +115,8 @@ struct DashboardView: View {
                 ScrollView { HistoryPage(model: model).padding(16) }
             }
         }
-        .frame(minWidth: 900, minHeight: 600)
-        .background(LinearGradient(colors: [Theme.backgroundTop, Theme.backgroundBottom],
-                                   startPoint: .top, endPoint: .bottom))
+        .frame(minWidth: 1080, minHeight: 600)
+        .background(GlassBackground().ignoresSafeArea())    // under the title bar too
         .foregroundStyle(Theme.text)
         .preferredColorScheme(.dark)
         .onAppear {
@@ -133,45 +132,44 @@ struct DashboardView: View {
         .onChange(of: model.split) { _, _ in model.update(store: store) }
         .onChange(of: store.historyVersion) { _, _ in model.update(store: store) }
     }
+}
 
-    private var bar: some View {
+/// Title, page, machine, agent and span choices.
+struct DashboardBar: View {
+    @ObservedObject var store: Store
+    @ObservedObject var model: DashboardModel
+    @Binding var tab: DashboardView.Tab
+
+    var body: some View {
         let allKeys = [""] + store.remoteHosts      // the toggle shows every machine, always
-        return HStack(spacing: 14) {
-            HStack(spacing: 9) {
-                SessionRowsMark().frame(width: 26, height: 26)
-                Text("AGENT WATCHER")
-                    .font(.system(size: 18, weight: .heavy, design: .monospaced)).kerning(2)
-                    .foregroundStyle(Theme.accent)
-            }
-            HStack(spacing: 6) {
-                ForEach(Tab.allCases, id: \.self) { t in
-                    PillButton(title: t.rawValue, selected: tab == t) { tab = t }
+        return HStack(spacing: 12) {
+            AppTitle()
+            Segments {
+                ForEach(DashboardView.Tab.allCases, id: \.self) { t in
+                    SegmentButton(title: t.rawValue, selected: tab == t) { tab = t }
                 }
             }
             Spacer()
-            Text("MACHINES").font(Theme.label(9)).kerning(1).foregroundStyle(Theme.quiet)
-            HStack(spacing: 6) {
+            Segments {
                 ForEach(allKeys, id: \.self) { key in
-                    PillButton(title: DashboardSummary.machineName(key), selected: model.machine == key) {
+                    SegmentButton(title: DashboardSummary.machineName(key), selected: model.machine == key) {
                         model.machine = key
                     }
                 }
-                PillButton(title: "All", selected: model.machine == nil) { model.machine = nil }
+                SegmentButton(title: "All", selected: model.machine == nil) { model.machine = nil }
             }
-            Rectangle().fill(Theme.faint).frame(width: 1, height: 18)
             if tab == .history {
-                HStack(spacing: 6) {
+                Segments {
                     ForEach(HistoryRow.agentOrder, id: \.self) { agent in
-                        PillButton(title: agent.title, selected: model.agents.contains(agent),
-                                   dot: Dashboard.color(agent.title)) {
+                        SegmentButton(title: agent.title, dot: Dashboard.color(agent.title),
+                                      selected: model.agents.contains(agent)) {
                             if model.agents.contains(agent) { model.agents.remove(agent) } else { model.agents.insert(agent) }
                         }
                     }
                 }
-                Rectangle().fill(Theme.faint).frame(width: 1, height: 18)
-                HStack(spacing: 6) {
+                    Segments {
                     ForEach(DashRange.allCases) { r in
-                        PillButton(title: r.rawValue, selected: model.range == r) { model.range = r }
+                        SegmentButton(title: r.rawValue, selected: model.range == r) { model.range = r }
                     }
                 }
             }
@@ -180,29 +178,7 @@ struct DashboardView: View {
     }
 }
 
-struct PillButton: View {
-    let title: String
-    let selected: Bool
-    var dot: Color? = nil
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let dot { Circle().fill(selected ? dot : Theme.faint).frame(width: 7, height: 7) }
-                Text(title).font(.system(size: 11, weight: .semibold))
-            }
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .foregroundStyle(selected ? Theme.text : Theme.dim)
-            .background(selected ? Color.white.opacity(0.1) : .clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Color.white.opacity(0.35) : Theme.faint, lineWidth: 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// The dashboard's window: a normal app window, opened full screen. While it is open the app
+/// The dashboard's window: a normal app window. While it is open the app
 /// has a Dock icon, so the window can be found again; closing it makes it a menu bar app again.
 final class DashboardWindowController: NSObject, NSWindowDelegate {
     static let shared = DashboardWindowController()
@@ -216,10 +192,16 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
             let size = NSSize(width: min(1440, visible.width - 40), height: min(940, visible.height - 40))
             let frame = NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
                                width: size.width, height: size.height)
-            let w = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            let w = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.title = "Agent Watcher"
+            // See-through, so the glass has something to blur; the title is in the content already.
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            w.isOpaque = false
+            w.backgroundColor = .clear
             w.isReleasedWhenClosed = false
+            w.contentMinSize = NSSize(width: 1080, height: 600)     // the controls fit on one row
             w.collectionBehavior = [.fullScreenPrimary]
             let hosting = NSHostingController(rootView: DashboardView(store: store))
             hosting.sizingOptions = []          // the window keeps its size, not the content's ideal one
@@ -265,8 +247,8 @@ struct LivePage: View {
             Rectangle().fill(Theme.faint).frame(height: 1)
             PanelView(store: store, now: now, scrolls: false, fixedPage: page)
         }
-        .background(Color.white.opacity(0.02), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.faint, lineWidth: 1))
+        .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.faint, lineWidth: 1))
     }
 }
 
@@ -298,10 +280,12 @@ struct HistoryPage: View {
             ChartCard(title: "TOKENS \(per.uppercased())",
                       note: model.split == .type ? "all four kinds" : "input, cache writes and output; cache reads left out",
                       info: Info.tokenChart) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text("split by").font(.system(size: 10)).foregroundStyle(Theme.dim)
-                    ForEach(TokenSplit.allCases) { split in
-                        PillButton(title: split.rawValue, selected: model.split == split) { model.split = split }
+                    Segments {
+                        ForEach(TokenSplit.allCases) { split in
+                            SegmentButton(title: split.rawValue, selected: model.split == split) { model.split = split }
+                        }
                     }
                 }
             } content: {
@@ -603,7 +587,7 @@ struct HoverNote: View {
         }
         .padding(7)
         .fixedSize()
-        .background(Color(red: 0.13, green: 0.13, blue: 0.14), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color(red: 0.13, green: 0.13, blue: 0.14).opacity(0.94), in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
     }
 }
@@ -780,7 +764,7 @@ struct TimeLines: View {
 
 private func valueAxis(_ format: @escaping (Double) -> String) -> some AxisContent {
     AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-        AxisGridLine().foregroundStyle(Color.white.opacity(0.07))
+        AxisGridLine().foregroundStyle(Color.white.opacity(0.12))
         AxisValueLabel {
             if let v = value.as(Double.self) {
                 Text(format(v)).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
@@ -791,7 +775,7 @@ private func valueAxis(_ format: @escaping (Double) -> String) -> some AxisConte
 
 private func timeAxis() -> some AxisContent {
     AxisMarks(values: .automatic(desiredCount: 7)) { _ in
-        AxisGridLine().foregroundStyle(Color.white.opacity(0.04))
+        AxisGridLine().foregroundStyle(Color.white.opacity(0.07))
         AxisValueLabel().font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
     }
 }

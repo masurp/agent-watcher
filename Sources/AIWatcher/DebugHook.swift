@@ -64,7 +64,7 @@ enum DebugHook {
         log(top)
         for w in NSApp.windows {
             let f = w.frame
-            log("  \(w.className) visible=\(w.isVisible) x=\(Int(f.minX)) right=\(Int(f.maxX)) top=\(Int(f.maxY)) w=\(Int(f.width)) h=\(Int(f.height)) fits=\(Int(w.contentView?.fittingSize.height ?? 0))")
+            log("  \(w.className) visible=\(w.isVisible) opaque=\(w.isOpaque) x=\(Int(f.minX)) right=\(Int(f.maxX)) top=\(Int(f.maxY)) w=\(Int(f.width)) h=\(Int(f.height)) fits=\(Int(w.contentView?.fittingSize.height ?? 0))")
         }
     }
 }

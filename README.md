@@ -2,7 +2,7 @@
 
 A macOS menu bar app that shows all your open AI agent sessions in one place: which are working, which have finished and need a look, and which are waiting for your input. It watches [Claude Code](https://claude.com/claude-code), [pi](https://github.com/badlogic/pi-mono) and Hermes sessions, on your own Mac and on other Macs you reach over SSH.
 
-The menu bar icon shows how many sessions need your attention. Click it to see the full list.
+The menu bar icon shows how many sessions need your attention. Click it to see the full list. The panel and the dashboard are dark translucent glass; with **Reduce transparency** on in macOS's accessibility settings they turn solid.
 
 > **Provided as is.** Agent Watcher is a personal tool, built for one setup (a MacBook and a Mac Studio) and shared in case it is useful to others. It relies on details that the agents and macOS don't promise to keep stable, such as Claude Code's cached usage figures and SwiftUI's menu bar window, so an update to either can break it. There is no support, and issues may go unanswered.
 
@@ -201,6 +201,7 @@ Window behaviour can't be seen from a terminal, so the app can be driven and obs
 | `Sources/AIWatcher/Probe.swift` | Runs the session probe locally or over SSH; contains its Python script |
 | `Sources/AIWatcher/Metrics.swift` | Machine status (CPU, GPU, temperature, power, memory, processes, storage, battery) and model servers; contains its Python script |
 | `Sources/AIWatcher/Brand.swift` | The session-rows mark, drawn once for the app icon, the menu bar glyph and the panel header |
+| `Sources/AIWatcher/Glass.swift` | The smoked-glass background of the panel and dashboard, and the title and segmented controls they share |
 | `Sources/AIWatcher/WindowPin.swift` | Keeps the panel in the top-right corner, under the menu bar, instead of under its icon |
 | `Sources/AIWatcher/DebugHook.swift` | Remote control and logging for debugging window behaviour |
 | `Sources/AIWatcher/Usage.swift` | Token totals from Claude Code transcripts |

@@ -93,11 +93,12 @@ if let i = arguments.firstIndex(of: "--make-iconset"), i + 1 < arguments.count {
         let store = Store()
         let rest = Set(arguments[(i + 2)...])
         let content: AnyView
-        if rest.contains("live") {
+        let model = DashboardModel()
+        let live = rest.contains("live")
+        if live {
             store.loadOnce()
             content = AnyView(LivePage(store: store, now: Date()))
         } else {
-            let model = DashboardModel()
             model.range = DashRange.allCases.first { rest.contains($0.rawValue.replacingOccurrences(of: " ", with: "")) } ?? .week
             model.split = TokenSplit.allCases.first { rest.contains($0.rawValue.lowercased()) } ?? .agent
             model.show(DashboardModel.load(history: store.history, usage: store.usageHistory,
@@ -106,8 +107,12 @@ if let i = arguments.firstIndex(of: "--make-iconset"), i + 1 < arguments.count {
                                            price: store.electricityPrice))
             content = AnyView(HistoryPage(model: model).padding(16).frame(width: 1440))
         }
-        let renderer = ImageRenderer(content: content
-            .background(Theme.backgroundTop).foregroundStyle(Theme.text).environment(\.colorScheme, .dark))
+        let renderer = ImageRenderer(content: VStack(spacing: 0) {
+            DashboardBar(store: store, model: model, tab: .constant(live ? .live : .history))
+            Rectangle().fill(Theme.faint).frame(height: 1)
+            content
+        }
+            .background(GlassBackground(live: false)).foregroundStyle(Theme.text).environment(\.colorScheme, .dark))
         renderer.scale = 1.5
         if let tiff = renderer.nsImage?.tiffRepresentation,
            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {

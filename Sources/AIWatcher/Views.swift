@@ -3,17 +3,20 @@ import SwiftUI
 
 // MARK: Theme
 
-/// Red on near-black. Colour is reserved for what needs attention; everything else is grey.
+/// Red and yellow on smoked glass. Colour is reserved for what needs attention; everything else is grey.
 enum Theme {
     static let backgroundTop = Color(red: 0.05, green: 0.05, blue: 0.055)
     static let backgroundBottom = Color(red: 0.085, green: 0.085, blue: 0.09)
     static let accent = Color(red: 0.95, green: 0.22, blue: 0.24)
+    static let title = Color(red: 1.0, green: 0.42, blue: 0.43)
+    /// The accent for small text: lighter, because glass over a bright window is grey, not black.
+    static let accentText = Color(red: 1.0, green: 0.6, blue: 0.61)
     static let warn = Color(red: 1.0, green: 0.7, blue: 0.25)
     static let text = Color.white.opacity(0.92)
-    static let quiet = Color.white.opacity(0.68)
-    static let dim = Color.white.opacity(0.45)
-    static let idle = Color.white.opacity(0.3)
-    static let faint = Color.white.opacity(0.1)
+    static let quiet = Color.white.opacity(0.78)
+    static let dim = Color.white.opacity(0.66)
+    static let idle = Color.white.opacity(0.62)
+    static let faint = Color.white.opacity(0.13)
 
     static func color(for state: DisplayState) -> Color {
         switch state {
@@ -36,7 +39,7 @@ extension View {
     }
 
     func card() -> some View {
-        background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
     }
 }
@@ -98,9 +101,7 @@ struct PanelView: View {
                 footer
             }
             .frame(width: 400, height: scrolls ? Self.panelHeight : nil)
-            .background(
-                LinearGradient(colors: [Theme.backgroundTop, Theme.backgroundBottom],
-                               startPoint: .top, endPoint: .bottom))
+            .background(GlassBackground(live: scrolls))
             .foregroundStyle(Theme.text)
             .preferredColorScheme(.dark)
         }
@@ -119,30 +120,24 @@ struct PanelView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                HStack(spacing: 9) {
-                    SessionRowsMark().frame(width: 26, height: 26)
-                    Text("AGENT WATCHER")
-                        .font(.system(size: 18, weight: .heavy, design: .monospaced)).kerning(2)
-                        .foregroundStyle(Theme.accent)
-                }
+                AppTitle()
                 Spacer()
                 if store.attentionCount > 0 {
                     Chip(text: "\(store.attentionCount) to look at", color: Theme.warn)
                 }
                 if store.workingCount > 0 {
-                    Chip(text: "\(store.workingCount) working", color: Theme.accent)
+                    Chip(text: "\(store.workingCount) working", color: Theme.accentText)
                 }
                 if store.attentionCount == 0 && store.workingCount == 0 {
                     Text("all quiet").font(.caption).foregroundStyle(Theme.dim)
                 }
             }
-            HStack(spacing: 6) {
-                TabButton(title: "Sessions", icon: "bubble.left.and.bubble.right", page: .sessions, store: store)
-                TabButton(title: "This Mac", icon: "laptopcomputer", page: .machine(""), store: store)
-                ForEach(store.remoteHosts, id: \.self) { host in
-                    TabButton(title: host, icon: "macstudio", page: .machine(host), store: store)
+            HStack(spacing: 8) {
+                Segments {
+                    tab("Sessions", "bubble.left.and.bubble.right", .sessions)
+                    tab("This Mac", "laptopcomputer", .machine(""))
+                    ForEach(store.remoteHosts, id: \.self) { host in tab(host, "macstudio", .machine(host)) }
                 }
-                Spacer()
                 Button { DashboardWindowController.shared.show(store: store) } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 11, weight: .semibold))
@@ -153,6 +148,10 @@ struct PanelView: View {
             }
         }
         .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 10)
+    }
+
+    private func tab(_ title: String, _ icon: String, _ page: Page) -> some View {
+        SegmentButton(title: title, icon: icon, selected: store.page == page, fills: true) { store.page = page }
     }
 
     // MARK: Sessions page
@@ -172,9 +171,10 @@ struct PanelView: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             ForEach(groups) { group in
+                Rectangle().fill(Theme.faint).frame(height: 1).padding(.horizontal, 12).padding(.top, 8)
                 HStack(spacing: 6) {
-                    Text(group.name.uppercased())
-                        .font(Theme.label()).kerning(1).foregroundStyle(Theme.quiet)
+                    Text(group.name)
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.quiet)
                         .lineLimit(1).truncationMode(.middle)
                     if let host = group.host {
                         Label(host, systemImage: "network")
@@ -183,7 +183,7 @@ struct PanelView: View {
                             .overlay(Capsule().strokeBorder(Theme.quiet.opacity(0.5), lineWidth: 1))
                     }
                 }
-                .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+                .padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 2)
 
                 ForEach(group.sessions, id: \.session.id) { item in
                     SessionRow(session: item.session, state: item.state, now: now,
@@ -233,7 +233,7 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(store.hostErrors.keys.sorted(), id: \.self) { host in
                 Label("\(host): \(store.hostErrors[host] ?? "unreachable")", systemImage: "wifi.slash")
-                    .font(.caption).foregroundStyle(Theme.accent).lineLimit(2)
+                    .font(.caption).foregroundStyle(Theme.accentText).lineLimit(2)
             }
             if showSettings { SettingsView() }
             HStack(spacing: 14) {
@@ -247,27 +247,6 @@ struct PanelView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
-    }
-}
-
-struct TabButton: View {
-    let title: String
-    let icon: String
-    let page: Page
-    @ObservedObject var store: Store
-
-    var body: some View {
-        let selected = store.page == page
-        Button { store.page = page } label: {
-            Label(title, systemImage: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .padding(.horizontal, 9).padding(.vertical, 4)
-                .foregroundStyle(selected ? Theme.accent : Theme.dim)
-                .background(selected ? Theme.accent.opacity(0.12) : .clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(selected ? Theme.accent.opacity(0.8) : Theme.faint, lineWidth: 1))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -347,7 +326,7 @@ struct PlanLimitsCard: View {
                 .frame(width: 104, alignment: .leading).lineLimit(1)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(Color.white.opacity(0.16))
                     Capsule().fill(color).frame(width: max(2, g.size.width * l.percent / 100))
                 }
             }
@@ -425,20 +404,20 @@ struct SessionRow: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(session.title)
                             .font(.callout.weight(state.needsAttention ? .semibold : .regular))
-                            .foregroundStyle(state == .idle ? Color.white.opacity(0.5) : Theme.text)
+                            .foregroundStyle(state == .idle ? Color.white.opacity(0.7) : Theme.text)
                             .lineLimit(1)
                         Text(subtitle)
                             .font(.caption)
-                            .foregroundStyle(accent)
+                            .foregroundStyle(state == .working ? Theme.accentText : accent)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    trailing.opacity(state == .idle && !hovering ? 0.55 : 1)
+                    trailing.opacity(state == .idle && !hovering ? 0.8 : 1)
                 }
                 // The agent's last words only where a decision is waiting; elsewhere they are a hover away.
                 if state.needsAttention, let preview = session.preview {
                     Text(preview)
-                        .font(.caption).foregroundStyle(Theme.text.opacity(0.65))
+                        .font(.caption).foregroundStyle(Theme.text.opacity(0.8))
                         .lineLimit(2).multilineTextAlignment(.leading)
                         .padding(.leading, 26)
                 }
@@ -471,13 +450,11 @@ struct SessionRow: View {
             VStack(alignment: .trailing, spacing: 3) {
                 if let model = session.model {
                     Text(model)
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Theme.accent)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(state == .idle ? Theme.quiet : Theme.accentText)
                         .lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: 120, alignment: .trailing)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Theme.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
                 }
                 if let tokens = session.contextTokens {
                     ContextMeter(tokens: tokens, window: session.contextWindow)
@@ -522,7 +499,7 @@ struct ContextMeter: View {
                 .font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
             if let fill {
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(Color.white.opacity(0.16))
                     Capsule().fill(color).frame(width: max(2, 36 * fill))
                 }
                 .frame(width: 36, height: 3)
@@ -555,7 +532,7 @@ struct StatusIcon: View {
         case .running:
             Circle().fill(color).padding(4).glow(color)
         case .idle:
-            Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1.5).padding(3)
+            Circle().strokeBorder(Color.white.opacity(0.5), lineWidth: 1.5).padding(3)
         }
     }
 }
@@ -610,6 +587,7 @@ struct MachinePage: View {
                     if let disk = status?.disk { StorageCard(disk: disk) }
                     SystemCard(battery: status?.battery, uptime: status?.uptime)
                 }
+                .fixedSize(horizontal: false, vertical: true)   // as tall as the storage card, not the column
                 ModelsCard(models: store.models[key] ?? [])
             }
         }
