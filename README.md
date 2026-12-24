@@ -1,22 +1,52 @@
 # Agent Watcher
 
-A macOS menu bar app that shows all your open AI agent sessions in one place: which are working, which have finished and need a look, and which are waiting for your input. It watches [Claude Code](https://claude.com/claude-code), [pi](https://github.com/badlogic/pi-mono) and Hermes sessions, on your own Mac and on other Macs you reach over SSH.
+A macOS menu bar app that shows all your open AI agent sessions in one place: which are working, which have finished, and which are waiting for you. It watches [Claude Code](https://claude.com/claude-code), [pi](https://github.com/badlogic/pi-mono) and Hermes, on your own Mac and on other Macs you reach over SSH.
 
-The menu bar icon shows how many sessions need your attention. Click it to see the full list. The panel and the dashboard are dark translucent glass; with **Reduce transparency** on in macOS's accessibility settings they turn solid.
+<p align="center">
+  <img src="docs/panel.jpg" width="280" alt="The menu bar panel: a list of agent sessions grouped by project">
+</p>
+
+- **See who needs you.** The menu bar icon counts the sessions that need your attention, and a notification tells you when one finishes or asks a question.
+- **Jump to it.** Press ⌃⌥A to open the panel, and click a session to open its folder in VS Code.
+- **Stay within your limits.** Claude plan limits, token use and how full each session's context is.
+- **Watch the machines.** CPU, GPU, temperature, memory, power and loaded local models, per Mac.
+- **Look back.** A dashboard with tokens, models, projects, energy and cost over time.
+
+Everything stays on your machines: no account, no telemetry (see [Privacy](#privacy)).
+
+![The dashboard's live page: sessions on the left, a column per machine on the right](docs/live.jpg)
+
+![The dashboard's usage page: tokens per day by model, with the most used models and projects](docs/usage.jpg)
+
+<p align="center"><em>All sessions, machines and numbers in these pictures are invented.</em></p>
 
 > **Provided as is, without warranty.** I build Agent Watcher for myself and share it in case others find it interesting. I don't actively maintain it for anyone else: there is no support, issues and pull requests may go unanswered, and I may change anything in this repo at any time, without notice. If you want to rely on it, fork it. It also depends on details that the agents and macOS don't promise to keep stable, such as Claude Code's cached usage figures and SwiftUI's menu bar window, so an update to either can break it.
 
-![The panel, with made-up sessions](docs/panel.jpg)
+## Requirements
 
-![The dashboard's live page, with made-up data](docs/live.jpg)
+- macOS 14 (Sonoma) or later, on Apple Silicon. Temperature and GPU readings rely on Apple Silicon sensors.
+- Xcode or the Xcode Command Line Tools, to build.
+- `python3` on every machine you watch. The one that ships with macOS is enough.
+- VS Code, if you want rows to open sessions with a click.
 
-![The dashboard's usage page, with made-up data](docs/usage.jpg)
+## Build and run
 
-*The pictures show invented sessions, machines and numbers.*
+```sh
+git clone https://github.com/masurp/agent-watcher.git
+cd agent-watcher
+./build.sh
+open "build/Agent Watcher.app"
+```
 
-## Features
+`build.sh` compiles a release build and packages it as `build/Agent Watcher.app`, signed ad hoc for local use. The app draws its own icon during the build (`--make-iconset`), from the same mark as the menu bar glyph and the panel header: three session rows, each a status dot and a context bar, red for working, yellow for needs a look, grey for idle. The app has no Dock icon; it lives only in the menu bar.
 
-**Sessions**
+To keep it, move `Agent Watcher.app` to `/Applications` and turn on **Launch at login** in its settings (the gear icon).
+
+**Can't see the icon?** On a Mac with a notch, macOS hides menu bar icons that don't fit, without telling you. Hold ⌘ and drag other icons out of the menu bar or rearrange them, or use a menu bar manager such as [Ice](https://github.com/jordanbaird/Ice).
+
+## Features in detail
+
+### Sessions
 
 - **One list, grouped by repository.** Sessions in subfolders of the same git repo are grouped together. Sessions on remote machines carry a host label.
 - **Status at a glance:**
@@ -33,7 +63,7 @@ The menu bar icon shows how many sessions need your attention. Click it to see t
 - **Claude plan limits:** how much of your plan's current session (5 hours) and weekly limits is used, with the time each resets: the same figures as Claude Code's Account & usage screen. Agent Watcher reads them from the copy Claude Code keeps in `~/.claude.json`. It needs no login or network, and it is as fresh as Claude Code's last check, shown as "as of". A notification tells you when a limit passes 80%, and again at 95%.
 - **Token usage:** Claude Code tokens used on this Mac over the last 5 hours, today and the last 7 days.
 
-**Machines**
+### Machines
 
 One page per machine (this Mac and each SSH host) with:
 
@@ -45,25 +75,21 @@ One page per machine (this Mac and each SSH host) with:
 - **Battery and uptime:** battery level on laptops, yellow below 20% and red below 10% when unplugged; time since the last restart.
 - **Local models:** model servers (Ollama and MLX) with the model each has loaded and how much memory it holds.
 
-## Requirements
+### Dashboard
 
-- macOS 14 (Sonoma) or later, on Apple Silicon. Temperature and GPU readings rely on Apple Silicon sensors.
-- Xcode or the Xcode Command Line Tools, to build.
-- `python3` on every machine you watch. The one that ships with macOS is enough.
-- VS Code, if you want rows to open sessions with a click.
+The expand button in the panel's header opens the dashboard in its own window (the green button makes it full screen). It has four pages, each showing only the choices that apply to it (machine, agent, time span: 24 hours, 7, 30 or 90 days, a year, or everything recorded). Where charts are coloured by agent or machine, those choices double as the legend.
 
-## Build and run
+- **Live:** sessions that are working or need you in full, the others on one line each, with the Claude plan limits below; next to them a column per machine.
+- **Usage:** what the agents did.
+  - **Tokens** per hour, day or week, split by agent, by type (input, cache writes, output, cache reads) or by model, with totals, the number of model replies and the number of sessions. Split by model, the chart names up to four models of each agent (the largest, with a place kept for the newest), so local pi models appear beside Claude's much larger counts.
+  - **How often each agent was used:** replies and sessions for Claude Code and pi, and hours open for all three. Hours open is the only measure for Hermes, whose files can't be read.
+  - **Models and projects:** every model used, with its agent and number of replies, and the largest projects.
+- **Energy:** kWh and cost at the electricity price set in settings (default €0.30 per kWh), average draw, a year at the current pace, watts and energy over time, kWh per week over the last 12 weeks, and a table per machine for fixed spans that also says how much of each was measured.
+- **Machines:** CPU, GPU, temperature and memory over time.
 
-```sh
-./build.sh
-open "build/Agent Watcher.app"
-```
+Pointing at a chart shows the values at that time. Pointing at the ⓘ next to a figure explains how it is worked out.
 
-`build.sh` compiles a release build and packages it as `build/Agent Watcher.app`, signed ad hoc for local use. The app draws its own icon during the build (`--make-iconset`), from the same mark as the menu bar glyph and the panel header: three session rows, each a status dot and a context bar, red for working, yellow for needs a look, grey for idle. The app has no Dock icon; it lives only in the menu bar.
-
-To keep it, move `Agent Watcher.app` to `/Applications` and turn on **Launch at login** in its settings (the gear icon).
-
-**Can't see the icon?** On a Mac with a notch, macOS hides menu bar icons that don't fit, without telling you. Hold ⌘ and drag other icons out of the menu bar or rearrange them, or use a menu bar manager such as [Ice](https://github.com/jordanbaird/Ice).
+History starts when you first run this version: machine measurements are recorded from then on. Token history also reaches back over every Claude Code and pi session file that still exists.
 
 ## Watching other machines
 
@@ -86,22 +112,6 @@ sudo visudo -cf /etc/sudoers.d/aiwatcher-powermetrics     # must print "parsed O
 ```
 
 The rule covers only that command with those arguments, not `powermetrics` in general (which could write files). The card then shows **POWER · CHIP**: CPU + GPU + Neural Engine, which powermetrics measures, rather than the whole machine. To undo: `sudo rm /etc/sudoers.d/aiwatcher-powermetrics`.
-
-**Dashboard**
-
-The expand button in the panel's header opens the dashboard in its own window (the green button makes it full screen). It has four pages, each showing only the choices that apply to it (machine, agent, time span: 24 hours, 7, 30 or 90 days, a year, or everything recorded). Where charts are coloured by agent or machine, those choices double as the legend.
-
-- **Live:** sessions that are working or need you in full, the others on one line each, with the Claude plan limits below; next to them a column per machine.
-- **Usage:** what the agents did.
-  - **Tokens** per hour, day or week, split by agent, by type (input, cache writes, output, cache reads) or by model, with totals, the number of model replies and the number of sessions. Split by model, the chart names up to four models of each agent (the largest, with a place kept for the newest), so local pi models appear beside Claude's much larger counts.
-  - **How often each agent was used:** replies and sessions for Claude Code and pi, and hours open for all three. Hours open is the only measure for Hermes, whose files can't be read.
-  - **Models and projects:** every model used, with its agent and number of replies, and the largest projects.
-- **Energy:** kWh and cost at the electricity price set in settings (default €0.30 per kWh), average draw, a year at the current pace, watts and energy over time, kWh per week over the last 12 weeks, and a table per machine for fixed spans that also says how much of each was measured.
-- **Machines:** CPU, GPU, temperature and memory over time.
-
-Pointing at a chart shows the values at that time. Pointing at the ⓘ next to a figure explains how it is worked out.
-
-History starts when you first run this version: machine measurements are recorded from then on. Token history also reaches back over every Claude Code and pi session file that still exists.
 
 ## How it works
 
@@ -165,6 +175,9 @@ Notifications include the session's title and a line of the agent's last message
 
 ## Tests
 
+<details>
+<summary>Show</summary>
+
 ```sh
 python3 -m unittest discover -s Tests -p '*_test.py'   # the status script, recorder and token scanner (58 tests)
 swift test                                            # thresholds, power, history, dashboard sums, window pinning, alerts (41 tests)
@@ -172,7 +185,12 @@ swift test                                            # thresholds, power, histo
 
 The Python tests load the scripts straight out of `Metrics.swift` and `UsageHistory.swift`, so they always test the scripts the app ships. Expected values are worked out by hand or taken from real command output. The tests for the machine pages and power were each checked by a mutation audit: a one-line change to the code it covers was applied and the test was seen to fail. The history and dashboard tests were spot-checked the same way with eight changes. The end-to-end tests run the real script on the machine running the tests and check relationships that must hold anywhere, for example that the memory segments add up to the installed RAM and that free disk space matches `df`.
 
+</details>
+
 ## Debugging
+
+<details>
+<summary>Show</summary>
 
 A few command-line flags help when something looks wrong:
 
@@ -204,7 +222,12 @@ Window behaviour can't be seen from a terminal, so the app can be driven and obs
 
 **How the panel is pinned.** SwiftUI's menu bar panel overrides its frame setters to snap itself back under its icon, and undoes a frame set from inside a move or resize notification. `WindowPin.swift` therefore replaces those setters on the panel's class: each requested frame is rewritten to the top-right corner and applied with `NSWindow`'s own implementation. The panel also has one fixed height on every page, so it never resizes.
 
+</details>
+
 ## Project layout
+
+<details>
+<summary>Show</summary>
 
 | File | Purpose |
 |---|---|
@@ -230,6 +253,8 @@ Window behaviour can't be seen from a terminal, so the app can be driven and obs
 | `Sources/AIWatcher/Views.swift` | The interface |
 | `Sources/AIWatcher/main.swift` | App entry point and debug flags |
 | `Tests/` | Python tests for the embedded scripts; Swift tests in `Tests/AIWatcherTests` |
+
+</details>
 
 ## License
 
