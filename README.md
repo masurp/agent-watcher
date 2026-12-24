@@ -85,7 +85,7 @@ The expand button in the panel's header opens the dashboard in its own window (t
 - **History:** what happened over the last 24 hours, 7, 30 or 90 days, the last year, or everything recorded ("All"), filterable by agent (Claude, pi, Hermes):
   - **Tokens** per hour, day or week, split by agent, by kind (input, cache writes, output, cache reads) or by model, with totals, the number of model replies and the number of sessions.
   - **How often each agent was used:** replies and sessions per day for Claude Code and pi, and hours running per day for all three. Hours running is the only measure for Hermes, whose files can't be read.
-  - **Tokens by model and by project:** every model used, with its agent and number of replies. Split by model, the token chart shows the two largest models of each agent, so local pi models appear beside Claude's much larger counts.
+  - **Tokens by model and by project:** every model used, with its agent and number of replies. Split by model, the token chart names up to four models of each agent (the largest, with a place kept for the newest), so local pi models appear beside Claude's much larger counts.
   - **Power and energy:** watts over time per machine, kWh per day, and what that energy cost at the electricity price set in settings (default €0.30 per kWh).
   - **CPU, GPU, temperature and memory** over time per machine.
 

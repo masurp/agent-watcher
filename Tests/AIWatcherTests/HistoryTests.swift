@@ -229,7 +229,7 @@ final class EnergyOverviewTests: XCTestCase {
 }
 
 final class ModelSplitTests: XCTestCase {
-    func testEachAgentKeepsItsTwoLargestModels() {
+    func testEachAgentKeepsItsLargestModels() {
         let now = Date(timeIntervalSince1970: 20797 * 86400 + 12 * 3600)
         let hour = Double(20797 * 86400)
         func e(_ agent: AgentKind, _ model: String, _ tokens: Int) -> UsageEvent {
@@ -242,13 +242,26 @@ final class ModelSplitTests: XCTestCase {
                       e(.claude, "<synthetic>", 0)]
         let s = DashboardSummary.make(events: events, rows: [:], keys: [""], range: .week, now: now,
                                       agents: [.claude, .pi], split: .model, price: 0.3)
-        XCTAssertEqual(s.tokenSeries, ["fable", "opus", "inkling", "qwen4", DashboardSummary.otherModels])
+        XCTAssertEqual(s.tokenSeries, ["fable", "opus", "haiku", "inkling", "qwen4", "gemma"])
         XCTAssertEqual(s.models.map(\.name), ["fable", "opus", "inkling", "qwen4", "haiku", "gemma"])
         XCTAssertEqual(s.models.first { $0.name == "qwen4" }?.agent, .pi)
         // Only pi selected: its three models are all there.
         let pi = DashboardSummary.make(events: events, rows: [:], keys: [""], range: .week, now: now,
                                        agents: [.pi], split: .model, price: 0.3)
-        XCTAssertEqual(pi.tokenSeries, ["inkling", "qwen4", DashboardSummary.otherModels])
+        XCTAssertEqual(pi.tokenSeries, ["inkling", "qwen4", "gemma"])
+    }
+
+    func testNewestModelIsNamedThoughSmall() {
+        let now = Date(timeIntervalSince1970: 20797 * 86400 + 12 * 3600)
+        func e(_ model: String, _ tokens: Int, daysAgo: Int) -> UsageEvent {
+            UsageEvent(host: "", agent: .claude, session: model, project: "p",
+                       row: UsageRow(hour: Double((20797 - daysAgo) * 86400), model: model, input: tokens, messages: 1))
+        }
+        let events = [e("a", 9000, daysAgo: 5), e("b", 8000, daysAgo: 5), e("c", 7000, daysAgo: 5),
+                      e("d", 6000, daysAgo: 5), e("e", 5000, daysAgo: 5), e("new", 10, daysAgo: 0)]
+        let s = DashboardSummary.make(events: events, rows: [:], keys: [""], range: .week, now: now,
+                                      agents: [.claude], split: .model, price: 0.3)
+        XCTAssertEqual(s.tokenSeries, ["a", "b", "c", "new", DashboardSummary.otherModels])
     }
 }
 

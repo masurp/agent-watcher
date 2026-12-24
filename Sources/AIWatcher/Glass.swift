@@ -17,10 +17,10 @@ struct GlassBackground: View {
                 LinearGradient(colors: [Color(white: 0.42), Color(red: 0.16, green: 0.15, blue: 0.22)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
             }
-            LinearGradient(colors: [Theme.backgroundBottom.opacity(0.32), Theme.backgroundTop.opacity(0.4)],
+            LinearGradient(colors: [Theme.backgroundBottom.opacity(0.45), Theme.backgroundTop.opacity(0.52)],
                            startPoint: .top, endPoint: .bottom)
             // Light catching the upper edge of the pane.
-            LinearGradient(colors: [Color.white.opacity(0.09), .clear], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Color.white.opacity(0.05), .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: 90).frame(maxHeight: .infinity, alignment: .top)
         }
     }

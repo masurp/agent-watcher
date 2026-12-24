@@ -19,18 +19,19 @@ enum Dashboard {
     static let light = Color(red: 0.79, green: 0.81, blue: 0.84)
 
     /// Colours for the models of an agent in the token chart: the largest keeps the agent's colour,
-    /// the second gets its own clearly distinct hue, so shades are never told apart.
-    static let claudeSecond = Color(red: 1.0, green: 0.55, blue: 0.85)    // pink
-    static let piSecond = Color(red: 0.5, green: 0.85, blue: 0.55)       // green
+    /// the others get their own clearly distinct hues, so shades are never told apart.
+    static let claudeModels = [Theme.accent,
+                               Color(red: 1.0, green: 0.55, blue: 0.85),     // pink
+                               Color(red: 0.62, green: 0.48, blue: 1.0),     // violet
+                               Color(red: 0.36, green: 0.65, blue: 1.0)]     // blue
+    static let piModels = [Theme.warn,
+                           Color(red: 0.5, green: 0.85, blue: 0.55),         // green
+                           Color(red: 0.2, green: 0.78, blue: 0.76),         // teal
+                           Color(red: 0.76, green: 0.56, blue: 0.4)]         // brown
 
     static func modelColor(_ agent: AgentKind, _ n: Int) -> Color {
-        switch (agent, n) {
-        case (.claude, 0): return Theme.accent
-        case (.claude, 1): return claudeSecond
-        case (.pi, 0): return Theme.warn
-        case (.pi, 1): return piSecond
-        default: return grey
-        }
+        let colors = agent == .claude ? claudeModels : agent == .pi ? piModels : []
+        return colors.indices.contains(n) ? colors[n] : grey
     }
     static let grey = Color(red: 0.56, green: 0.58, blue: 0.61)
     static let ranked: [Color] = [Theme.accent, Theme.warn, light]
@@ -441,7 +442,7 @@ enum Info {
         "The energy of \(span) times the electricity price, \(String(format: "€%.2f", price)) per kWh. Change the price in the panel's settings (gear icon). Like the energy, a lower bound."
     }
 
-    static let tokenChart = "The token figure above, per bar. Split by agent, by kind (cache reads included), or by model: the two largest models of each selected agent, the rest as Other. A model keeps its agent's colour (Claude red, pi yellow); each agent's smaller model gets its own hue (Claude's pink, pi's green). Hover a bar to see each series' exact value." 
+    static let tokenChart = "The token figure above, per bar. Split by agent, by kind (cache reads included), or by model: up to four models of each selected agent, the rest as Other. Those are the largest, but the newest model always gets a place. An agent's largest model has the agent's colour (Claude red, pi yellow), the others their own. Hover a bar to see each series' exact value." 
     static let replyChart = "Model replies per bar, per agent: the clearest measure of how much each agent was used."
     static let sessionChart = "Sessions (chats and subagents) with at least one reply in the bar's hour, day or week."
     static let running = "Hours in which a process of the agent was open on either machine, from the once-a-minute history. Open is not busy: Claude Code uses almost no CPU while it works, so this can't tell the two apart. It is the only measure for Hermes, whose files can't be read."

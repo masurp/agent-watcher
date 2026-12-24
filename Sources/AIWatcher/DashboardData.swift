@@ -114,6 +114,24 @@ struct DashboardSummary: Equatable {
 
     static let typeSeries = ["Input", "Cache write", "Output", "Cache read"]
     static let otherModels = "Other"
+    static let modelsPerAgent = 4
+
+    /// The models the chart names: the largest, but a new model starts small and would hide under
+    /// "Other" for weeks, so the newest one takes the last place if it is not among them.
+    static func named(_ bySize: [String], newest: String?) -> [String] {
+        let top = Array(bySize.prefix(modelsPerAgent))
+        guard let newest, bySize.contains(newest), !top.contains(newest) else { return top }
+        return top.dropLast() + [newest]
+    }
+
+    /// The agent's model whose first recorded use is the most recent.
+    static func newestModel(of agent: AgentKind, in events: [UsageEvent]) -> String? {
+        var first: [String: Date] = [:]
+        for e in events where e.agent == agent && e.row.billed > 0 {
+            first[e.row.model] = min(first[e.row.model] ?? .distantFuture, e.date)
+        }
+        return first.max { ($0.value, $0.key) < ($1.value, $1.key) }?.key
+    }
 
     static func machineName(_ key: String) -> String { key.isEmpty ? "This Mac" : key }
 
@@ -161,16 +179,17 @@ struct DashboardSummary: Equatable {
                 .sorted { ($0.value, $1.name) > ($1.value, $0.name) }
         }
         // Every model, so the local ones are not crowded out by Claude's far larger counts.
-        s.models = Array(ranked(byModel, replies: modelReplies).prefix(16))
+        s.models = Array(ranked(byModel, replies: modelReplies).prefix(40))
         s.projects = Array(ranked(byProject, replies: projectReplies).prefix(10)).map {
             var p = $0; p.agent = nil; return p
         }
 
-        // The token chart, divided as asked. By model: the two largest models of each agent,
-        // the rest together, so pi's models show beside Claude's.
+        // The token chart, divided as asked. By model: four models of each agent, the
+        // rest together, so pi's models show beside Claude's.
         var topModels: [String] = []
         for agent in HistoryRow.agentOrder where agents.contains(agent) {
-            topModels += s.models.filter { $0.agent == agent && $0.value > 0 }.prefix(2).map(\.name)
+            let used = ranked(byModel, replies: modelReplies).filter { $0.agent == agent && $0.value > 0 }.map(\.name)
+            topModels += named(used, newest: newestModel(of: agent, in: all))
         }
         var tokenTotals: [Date: [String: Double]] = [:]
         for e in events {
