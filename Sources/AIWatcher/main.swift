@@ -26,7 +26,7 @@ struct AIWatcherApp: App {
 //                             ("local" or an ssh host) render that machine page
 //   --pin-check        show that a pinned panel keeps its corner through resizes and moves
 //   --sync             fetch recorder history and scan token use once, then exit
-//   --snapshot-dashboard <png> [live|history] [24h|7d|30d|90d|1y] [agent|type|model]
+//   --snapshot-dashboard <png> [live|usage|energy|machines] [24h|7d|30d|90d|1y|All] [agent|type|model]
 //                             render a dashboard page offscreen from the stored history
 let arguments = CommandLine.arguments
 if let i = arguments.firstIndex(of: "--make-iconset"), i + 1 < arguments.count {
@@ -94,21 +94,24 @@ if let i = arguments.firstIndex(of: "--make-iconset"), i + 1 < arguments.count {
         let rest = Set(arguments[(i + 2)...])
         let content: AnyView
         let model = DashboardModel()
-        let live = rest.contains("live")
-        if live {
+        let tab = DashboardView.Tab.allCases.first { rest.contains($0.rawValue.lowercased()) } ?? .usage
+        if tab == .live {
             store.loadOnce()
-            content = AnyView(LivePage(store: store, now: Date()))
+            content = AnyView(LivePage(store: store, now: Date(), width: 1440).frame(width: 1440))
         } else {
             model.range = DashRange.allCases.first { rest.contains($0.rawValue.replacingOccurrences(of: " ", with: "")) } ?? .week
             model.split = TokenSplit.allCases.first { rest.contains($0.rawValue.lowercased()) } ?? .agent
+            let keys = [""] + store.remoteHosts
+            model.allMachines = keys.map(DashboardSummary.machineName)
             model.show(DashboardModel.load(history: store.history, usage: store.usageHistory,
-                                           keys: [""] + store.remoteHosts, range: model.range,
-                                           agents: model.agents, split: model.split,
+                                           keys: keys, range: model.range, agents: model.agents, split: model.split,
                                            price: store.electricityPrice))
-            content = AnyView(HistoryPage(model: model).padding(16).frame(width: 1440))
+            let page: AnyView = tab == .energy ? AnyView(EnergyPage(model: model))
+                : tab == .machines ? AnyView(MachinesPage(model: model)) : AnyView(UsagePage(model: model, width: 1408))
+            content = AnyView(page.padding(16).frame(width: 1440))
         }
         let renderer = ImageRenderer(content: VStack(spacing: 0) {
-            DashboardBar(store: store, model: model, tab: .constant(live ? .live : .history))
+            DashboardBar(store: store, model: model, tab: .constant(tab))
             Rectangle().fill(Theme.faint).frame(height: 1)
             content
         }

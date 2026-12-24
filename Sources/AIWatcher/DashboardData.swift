@@ -78,7 +78,7 @@ extension AgentKind {
     }
 }
 
-/// Everything the history page shows, worked out from the stored history for one choice of
+/// Everything the history pages show, worked out from the stored history for one choice of
 /// time span and agents.
 struct DashboardSummary: Equatable {
     var start = Date()
@@ -140,9 +140,11 @@ struct DashboardSummary: Equatable {
         calendar.dateInterval(of: unit, for: date)?.start ?? date
     }
 
-    static func make(events all: [UsageEvent], rows: [String: [HistoryRow]], keys: [String],
+    /// `machine` limits token use to one machine's sessions; nil takes them all, also those of hosts no longer watched.
+    static func make(events recorded: [UsageEvent], rows: [String: [HistoryRow]], keys: [String],
                      range: DashRange, now: Date, agents: Set<AgentKind>, split: TokenSplit,
-                     price: Double, calendar: Calendar = .current) -> DashboardSummary {
+                     price: Double, machine: String? = nil, calendar: Calendar = .current) -> DashboardSummary {
+        let all = machine == nil ? recorded : recorded.filter { $0.host == machine }
         var s = DashboardSummary()
         s.end = now
         if range == .all {

@@ -53,6 +53,8 @@ struct SegmentButton: View {
     let title: String
     var icon: String? = nil
     var dot: Color? = nil
+    /// Whether the dot shows its colour; by default it follows the selection.
+    var dotOn: Bool? = nil
     let selected: Bool
     /// Share the track's width equally instead of hugging the title.
     var fills = false
@@ -62,7 +64,7 @@ struct SegmentButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let icon { Image(systemName: icon) }
-                if let dot { Circle().fill(selected ? dot : Color.white.opacity(0.25)).frame(width: 7, height: 7) }
+                if let dot { Circle().fill(dotOn ?? selected ? dot : Color.white.opacity(0.25)).frame(width: 7, height: 7) }
                 Text(title).lineLimit(1).fixedSize(horizontal: !fills, vertical: false)
             }
             .font(.system(size: 11, weight: .semibold))
@@ -87,5 +89,22 @@ struct AppTitle: View {
                 .font(.system(size: 18, weight: .heavy, design: .monospaced)).kerning(2)
                 .foregroundStyle(Theme.title).lineLimit(1).fixedSize()
         }
+    }
+}
+
+/// Unfolds the rest of a list that shows only its first entries.
+struct MoreButton: View {
+    @Binding var expanded: Bool
+    let more: String
+
+    var body: some View {
+        Button { expanded.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold))
+                Text(expanded ? "Show fewer" : more)
+            }
+            .font(.system(size: 10)).foregroundStyle(Theme.dim).padding(.vertical, 2).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

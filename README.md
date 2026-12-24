@@ -79,19 +79,17 @@ The rule covers only that command with those arguments, not `powermetrics` in ge
 
 **Dashboard**
 
-The expand button in the panel's header opens the dashboard in its own window (the green button makes it full screen). It has two pages:
+The expand button in the panel's header opens the dashboard in its own window (the green button makes it full screen). It has four pages, each showing only the choices that apply to it (machine, agent, time span: 24 hours, 7, 30 or 90 days, a year, or everything recorded). Where charts are coloured by agent or machine, those choices double as the legend.
 
-- **Live:** the session list and every machine page side by side.
-- **History:** what happened over the last 24 hours, 7, 30 or 90 days, the last year, or everything recorded ("All"), filterable by agent (Claude, pi, Hermes):
-  - **Tokens** per hour, day or week, split by agent, by kind (input, cache writes, output, cache reads) or by model, with totals, the number of model replies and the number of sessions.
-  - **How often each agent was used:** replies and sessions per day for Claude Code and pi, and hours running per day for all three. Hours running is the only measure for Hermes, whose files can't be read.
-  - **Tokens by model and by project:** every model used, with its agent and number of replies. Split by model, the token chart names up to four models of each agent (the largest, with a place kept for the newest), so local pi models appear beside Claude's much larger counts.
-  - **Power and energy:** watts over time per machine, kWh per day, and what that energy cost at the electricity price set in settings (default €0.30 per kWh).
-  - **CPU, GPU, temperature and memory** over time per machine.
+- **Live:** sessions that are working or need you in full, the others on one line each, with the Claude plan limits below; next to them a column per machine.
+- **Usage:** what the agents did.
+  - **Tokens** per hour, day or week, split by agent, by type (input, cache writes, output, cache reads) or by model, with totals, the number of model replies and the number of sessions. Split by model, the chart names up to four models of each agent (the largest, with a place kept for the newest), so local pi models appear beside Claude's much larger counts.
+  - **How often each agent was used:** replies and sessions for Claude Code and pi, and hours open for all three. Hours open is the only measure for Hermes, whose files can't be read.
+  - **Models and projects:** every model used, with its agent and number of replies, and the largest projects.
+- **Energy:** kWh and cost at the electricity price set in settings (default €0.30 per kWh), average draw, a year at the current pace, watts and energy over time, kWh per week over the last 12 weeks, and a table per machine for fixed spans that also says how much of each was measured.
+- **Machines:** CPU, GPU, temperature and memory over time.
 
-  - **Energy and cost:** a table of kWh and cost per machine for the last 24 hours, 7 days, 30 days and everything recorded, with how much of each span was measured, the average draw, and a year's energy and cost at the current pace; plus kWh per week over the last 12 weeks.
-
-  Pointing at a chart shows the values at that time. Pointing at the ⓘ next to a figure explains how it is worked out.
+Pointing at a chart shows the values at that time. Pointing at the ⓘ next to a figure explains how it is worked out.
 
 History starts when you first run this version: machine measurements are recorded from then on. Token history also reaches back over every Claude Code and pi session file that still exists.
 
@@ -178,7 +176,7 @@ A few command-line flags help when something looks wrong:
 
 # Render a dashboard page to a PNG: "live", or "history" with a span (24h 7d 30d 90d 1y)
 # and a token split (agent type model)
-"build/Agent Watcher.app/Contents/MacOS/AIWatcher" --snapshot-dashboard dash.png history 30d type
+"build/Agent Watcher.app/Contents/MacOS/AIWatcher" --snapshot-dashboard dash.png usage 30d type
 
 # Fetch recorder history and scan token use once, and say what was found
 "build/Agent Watcher.app/Contents/MacOS/AIWatcher" --sync
@@ -201,6 +199,7 @@ Window behaviour can't be seen from a terminal, so the app can be driven and obs
 | `Sources/AIWatcher/Probe.swift` | Runs the session probe locally or over SSH; contains its Python script |
 | `Sources/AIWatcher/Metrics.swift` | Machine status (CPU, GPU, temperature, power, memory, processes, storage, battery) and model servers; contains its Python script |
 | `Sources/AIWatcher/Brand.swift` | The session-rows mark, drawn once for the app icon, the menu bar glyph and the panel header |
+| `Sources/AIWatcher/DashboardLive.swift` | The dashboard's live page |
 | `Sources/AIWatcher/Glass.swift` | The smoked-glass background of the panel and dashboard, and the title and segmented controls they share |
 | `Sources/AIWatcher/WindowPin.swift` | Keeps the panel in the top-right corner, under the menu bar, instead of under its icon |
 | `Sources/AIWatcher/DebugHook.swift` | Remote control and logging for debugging window behaviour |

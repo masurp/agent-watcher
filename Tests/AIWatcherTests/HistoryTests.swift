@@ -251,6 +251,19 @@ final class ModelSplitTests: XCTestCase {
         XCTAssertEqual(pi.tokenSeries, ["inkling", "qwen4", "gemma"])
     }
 
+    func testTokensFollowTheMachineChoice() {
+        let now = Date(timeIntervalSince1970: 20797 * 86400 + 12 * 3600)
+        func e(_ host: String, _ tokens: Int) -> UsageEvent {
+            UsageEvent(host: host, agent: .pi, session: host, project: "p",
+                       row: UsageRow(hour: Double(20797 * 86400), model: "m", input: tokens, messages: 1))
+        }
+        func billed(_ machine: String?) -> Int {
+            DashboardSummary.make(events: [e("", 10), e("studio", 200), e("old-host", 3000)], rows: [:], keys: [""], range: .week,
+                                  now: now, agents: [.pi], split: .agent, price: 0.3, machine: machine).billed
+        }
+        XCTAssertEqual([billed(""), billed("studio"), billed(nil)], [10, 200, 3210])
+    }
+
     func testNewestModelIsNamedThoughSmall() {
         let now = Date(timeIntervalSince1970: 20797 * 86400 + 12 * 3600)
         func e(_ model: String, _ tokens: Int, daysAgo: Int) -> UsageEvent {

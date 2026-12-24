@@ -75,36 +75,27 @@ struct PanelView: View {
     @ObservedObject var store: Store
     var now: Date
     var scrolls = true
-    /// In the dashboard each column shows one fixed page, without the panel's header and footer.
-    var fixedPage: Page? = nil
 
     @State var showOlder = false
     @State private var showSettings = false
-    @State private var confirmEndAll = false
 
     var body: some View {
-        if let fixedPage {
-            VStack(spacing: 0) { page(fixedPage) }
-                .frame(width: 400)
-                .foregroundStyle(Theme.text)
-        } else {
-            VStack(spacing: 0) {
-                header
-                Rectangle().fill(Theme.faint).frame(height: 1)
-                if scrolls {
-                    // One height for every page: a panel that never resizes cannot jump.
-                    ScrollView { page(store.page) }.frame(maxHeight: .infinity, alignment: .top)
-                } else {
-                    page(store.page)
-                }
-                Rectangle().fill(Theme.faint).frame(height: 1)
-                footer
+        VStack(spacing: 0) {
+            header
+            Rectangle().fill(Theme.faint).frame(height: 1)
+            if scrolls {
+                // One height for every page: a panel that never resizes cannot jump.
+                ScrollView { page(store.page) }.frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                page(store.page)
             }
-            .frame(width: 400, height: scrolls ? Self.panelHeight : nil)
-            .background(GlassBackground(live: scrolls))
-            .foregroundStyle(Theme.text)
-            .preferredColorScheme(.dark)
+            Rectangle().fill(Theme.faint).frame(height: 1)
+            footer
         }
+        .frame(width: 400, height: scrolls ? Self.panelHeight : nil)
+        .background(GlassBackground(live: scrolls))
+        .foregroundStyle(Theme.text)
+        .preferredColorScheme(.dark)
     }
 
     /// Tall enough for a machine page, but never taller than the screen below the menu bar.
@@ -157,11 +148,10 @@ struct PanelView: View {
     // MARK: Sessions page
 
     @ViewBuilder private var sessionsPage: some View {
-        let (groups, hidden) = store.groups(showOlder: showOlder, now: now)
-        list(groups, hidden: hidden)
+        list(store.groups(showOlder: showOlder, now: now).groups)
     }
 
-    private func list(_ groups: [SessionGroup], hidden: Int) -> some View {
+    private func list(_ groups: [SessionGroup]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let limits = store.planLimits { PlanLimitsCard(limits: limits, now: now) }
             UsageLine(usage: store.usage)
@@ -194,13 +184,40 @@ struct PanelView: View {
                     }
                 }
             }
-            olderBar(hidden: hidden)
+            OlderBar(store: store, now: now, showOlder: $showOlder)
         }
         .padding(.bottom, 4)
     }
 
-    /// Stale sessions stay folded away; this bar says what they cost and offers to clear them.
-    @ViewBuilder private func olderBar(hidden: Int) -> some View {
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(store.hostErrors.keys.sorted(), id: \.self) { host in
+                Label("\(host): \(store.hostErrors[host] ?? "unreachable")", systemImage: "wifi.slash")
+                    .font(.caption).foregroundStyle(Theme.accentText).lineLimit(2)
+            }
+            if showSettings { SettingsView() }
+            HStack(spacing: 14) {
+                FooterButton(title: "Mark all seen") { store.markAllSeen() }
+                    .disabled(!store.sessions.contains { store.displayState($0) == .needsLook })
+                Spacer()
+                Button { showSettings.toggle() } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.plain).foregroundStyle(showSettings ? Theme.accent : Theme.dim)
+                    .help("Settings")
+                FooterButton(title: "Quit") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+    }
+}
+
+/// Stale sessions stay folded away; this bar says what they cost and offers to clear them.
+struct OlderBar: View {
+    @ObservedObject var store: Store
+    let now: Date
+    @Binding var showOlder: Bool
+    @State private var confirmEndAll = false
+
+    var body: some View {
         let stale = store.sessions.filter { store.isStale($0, now: now) }
         if !stale.isEmpty {
             let memory = stale.compactMap(\.memoryMB).reduce(0, +)
@@ -227,26 +244,6 @@ struct PanelView: View {
             .font(.caption).foregroundStyle(Theme.dim)
             .padding(.horizontal, 12).padding(.vertical, 9)
         }
-    }
-
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(store.hostErrors.keys.sorted(), id: \.self) { host in
-                Label("\(host): \(store.hostErrors[host] ?? "unreachable")", systemImage: "wifi.slash")
-                    .font(.caption).foregroundStyle(Theme.accentText).lineLimit(2)
-            }
-            if showSettings { SettingsView() }
-            HStack(spacing: 14) {
-                FooterButton(title: "Mark all seen") { store.markAllSeen() }
-                    .disabled(!store.sessions.contains { store.displayState($0) == .needsLook })
-                Spacer()
-                Button { showSettings.toggle() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.plain).foregroundStyle(showSettings ? Theme.accent : Theme.dim)
-                    .help("Settings")
-                FooterButton(title: "Quit") { NSApp.terminate(nil) }
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 9)
     }
 }
 
@@ -390,6 +387,7 @@ struct SessionRow: View {
     let stale: Bool
     let animate: Bool
     let onEnd: (() -> Void)?
+    var place: String? = nil      // the project, where rows are not grouped by it
     let action: () -> Void
 
     @State private var hovering = false
@@ -465,7 +463,7 @@ struct SessionRow: View {
 
     private var subtitle: String {
         let age = shortAge(session.updatedAt, now: now)
-        var text = session.kind.label + " · "
+        var text = (place.map { $0 + " · " } ?? "") + session.kind.label + " · "
         switch state {
         case .working: text += age == "now" ? "working" : "working for \(age)"
         case .needsInput: text += "waiting for your input"
@@ -674,11 +672,12 @@ struct MemoryCard: View {
     let pressure: String?
     let swapUsed: Double?
     let swapTotal: Double?
+    var narrow = false            // less room than the panel: a shorter legend
 
     private var parts: [(String, Double, Color)] {
         [("App", memory.app, Theme.accent),
          ("Wired", memory.wired, Theme.accent.opacity(0.5)),
-         ("Compressed", memory.compressed, Theme.warn),
+         (narrow ? "Compr." : "Compressed", memory.compressed, Theme.warn),
          ("Cached", memory.cached, Color.white.opacity(0.28)),
          ("Free", memory.free, Color.white.opacity(0.08))]
     }
@@ -743,6 +742,8 @@ struct MemoryCard: View {
 /// The apps holding the most memory, as bars scaled to the largest. Agents and model servers in red.
 struct ProcessesCard: View {
     let groups: [ProcessGroup]?
+    var limit: Int? = nil         // show this many until asked for all
+    @State private var showAll = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -757,7 +758,7 @@ struct ProcessesCard: View {
             }
             if let groups, !groups.isEmpty {
                 let largest = groups.map(\.memGB).max() ?? 1
-                ForEach(groups, id: \.name) { g in
+                ForEach(showAll ? groups : Array(groups.prefix(limit ?? groups.count)), id: \.name) { g in
                     HStack(spacing: 8) {
                         HStack(spacing: 4) {
                             Text(g.name).foregroundStyle(g.ai ? Theme.text : Theme.quiet)
@@ -769,7 +770,7 @@ struct ProcessesCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Bar(fraction: g.memGB / max(largest, 0.001),
                             color: g.ai ? Theme.accent : Color.white.opacity(0.35))
-                            .frame(width: 120)
+                            .frame(width: limit == nil ? 120 : 84)
                         Text(g.memGB >= 1 ? String(format: "%.1f GB", g.memGB)
                                           : String(format: "%.0f MB", g.memGB * 1024))
                             .foregroundStyle(g.ai ? Theme.text : Theme.dim)
@@ -777,6 +778,9 @@ struct ProcessesCard: View {
                     }
                     .font(.system(size: 11, design: .monospaced))
                     .help(g.count > 1 ? "\(g.count) processes" : "1 process")
+                }
+                if let limit, groups.count > limit {
+                    MoreButton(expanded: $showAll, more: "\(groups.count - limit) more")
                 }
             } else {
                 Text(groups == nil ? "Reading processes…" : "No processes")

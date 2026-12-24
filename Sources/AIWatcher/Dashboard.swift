@@ -46,6 +46,21 @@ final class DashboardModel: ObservableObject {
     @Published private(set) var summary = DashboardSummary()
     @Published private(set) var loaded = false
 
+    /// Every machine there is, so that each keeps its colour when only one is selected.
+    var allMachines: [String] = []
+    func colors(_ machines: [String]) -> [Color] { machines.map { Dashboard.color($0, machines: allMachines) } }
+
+    var spanText: String {
+        switch range {
+        case .day: return "the last 24 hours"
+        case .week: return "the last 7 days"
+        case .month: return "the last 30 days"
+        case .quarter: return "the last 90 days"
+        case .year: return "the last year"
+        case .all: return "everything recorded"
+        }
+    }
+
     private let queue = DispatchQueue(label: "aiwatcher.dashboard", qos: .userInitiated)
     private var generation = 0
 
@@ -61,9 +76,11 @@ final class DashboardModel: ObservableObject {
         let (mine, range, agents, split) = (generation, self.range, self.agents, self.split)
         let keys = keys(store: store)
         let price = store.electricityPrice
+        let machine = keys.count == 1 && !store.remoteHosts.isEmpty ? keys[0] : nil
+        allMachines = ([""] + store.remoteHosts).map(DashboardSummary.machineName)
         queue.async { [history = store.history, usage = store.usageHistory] in
             let summary = Self.load(history: history, usage: usage, keys: keys, range: range,
-                                    agents: agents, split: split, price: price)
+                                    agents: agents, split: split, price: price, machine: machine)
             DispatchQueue.main.async {
                 guard mine == self.generation else { return }   // a newer choice is on its way
                 self.summary = summary
@@ -79,13 +96,14 @@ final class DashboardModel: ObservableObject {
     }
 
     static func load(history: HistoryStore, usage: UsageHistory, keys: [String], range: DashRange,
-                     agents: Set<AgentKind>, split: TokenSplit, price: Double) -> DashboardSummary {
+                     agents: Set<AgentKind>, split: TokenSplit, price: Double,
+                     machine: String? = nil) -> DashboardSummary {
         let now = Date()
         // Everything recorded: the energy overview covers all of it, whatever span the charts show.
         var rows: [String: [HistoryRow]] = [:]
         for key in keys { rows[key] = history.load(key: key, since: .distantPast) }
         return DashboardSummary.make(events: usage.events(), rows: rows, keys: keys, range: range, now: now,
-                                     agents: agents, split: split, price: price)
+                                     agents: agents, split: split, price: price, machine: machine)
     }
 }
 
@@ -96,27 +114,30 @@ struct DashboardView: View {
     @StateObject private var model = DashboardModel()
     @State private var tab = Tab.live
 
-    enum Tab: String, CaseIterable { case live = "Live", history = "History" }
+    enum Tab: String, CaseIterable { case live = "Live", usage = "Usage", energy = "Energy", machines = "Machines" }
 
     var body: some View {
         VStack(spacing: 0) {
             DashboardBar(store: store, model: model, tab: $tab)
             Rectangle().fill(Theme.faint).frame(height: 1)
-            switch tab {
-            case .live:
-                TimelineView(.periodic(from: .now, by: 15)) { context in
-                    GeometryReader { geo in
-                        ScrollView([.horizontal, .vertical]) {
-                            LivePage(store: store, now: context.date, machine: model.machine)
-                                .frame(minWidth: geo.size.width)
+            GeometryReader { geo in
+                ScrollView {
+                    switch tab {
+                    case .live:
+                        TimelineView(.periodic(from: .now, by: 15)) { context in
+                            LivePage(store: store, now: context.date, machine: model.machine, width: geo.size.width)
                         }
+                    case .usage: UsagePage(model: model, width: geo.size.width - 32).padding(16)
+                    case .energy: EnergyPage(model: model).padding(16)
+                    case .machines: MachinesPage(model: model).padding(16)
+                    }
+                    if tab != .live && !model.loaded {
+                        Text("Loading history…").font(.caption).foregroundStyle(Theme.dim)
                     }
                 }
-            case .history:
-                ScrollView { HistoryPage(model: model).padding(16) }
             }
         }
-        .frame(minWidth: 1080, minHeight: 600)
+        .frame(minWidth: 1200, minHeight: 600)
         .background(GlassBackground().ignoresSafeArea())    // under the title bar too
         .foregroundStyle(Theme.text)
         .preferredColorScheme(.dark)
@@ -135,7 +156,7 @@ struct DashboardView: View {
     }
 }
 
-/// Title, page, machine, agent and span choices.
+/// Title and page, and the choices that apply to that page.
 struct DashboardBar: View {
     @ObservedObject var store: Store
     @ObservedObject var model: DashboardModel
@@ -151,15 +172,19 @@ struct DashboardBar: View {
                 }
             }
             Spacer()
+            // Where charts are coloured by machine or agent, these choices double as their legend.
+            let byMachine = tab == .energy || tab == .machines
             Segments {
                 ForEach(allKeys, id: \.self) { key in
-                    SegmentButton(title: DashboardSummary.machineName(key), selected: model.machine == key) {
-                        model.machine = key
-                    }
+                    let name = DashboardSummary.machineName(key)
+                    SegmentButton(title: name,
+                                  dot: byMachine ? Dashboard.color(name, machines: allKeys.map(DashboardSummary.machineName)) : nil,
+                                  dotOn: model.machine == nil || model.machine == key,
+                                  selected: model.machine == key) { model.machine = key }
                 }
                 SegmentButton(title: "All", selected: model.machine == nil) { model.machine = nil }
             }
-            if tab == .history {
+            if tab == .usage {
                 Segments {
                     ForEach(HistoryRow.agentOrder, id: \.self) { agent in
                         SegmentButton(title: agent.title, dot: Dashboard.color(agent.title),
@@ -168,7 +193,9 @@ struct DashboardBar: View {
                         }
                     }
                 }
-                    Segments {
+            }
+            if tab != .live {
+                Segments {
                     ForEach(DashRange.allCases) { r in
                         SegmentButton(title: r.rawValue, selected: model.range == r) { model.range = r }
                     }
@@ -202,7 +229,7 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
             w.isOpaque = false
             w.backgroundColor = .clear
             w.isReleasedWhenClosed = false
-            w.contentMinSize = NSSize(width: 1080, height: 600)     // the controls fit on one row
+            w.contentMinSize = NSSize(width: 1200, height: 600)     // the controls fit on one row
             w.collectionBehavior = [.fullScreenPrimary]
             let hosting = NSHostingController(rootView: DashboardView(store: store))
             hosting.sizingOptions = []          // the window keeps its size, not the content's ideal one
@@ -222,141 +249,69 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-// MARK: Live
+// MARK: Usage, energy and machines
 
-/// The panel's three pages next to each other.
-struct LivePage: View {
-    @ObservedObject var store: Store
-    var now: Date
-    var machine: String? = nil        // nil: every machine; otherwise one machine's key
-
+/// Cards side by side, all as tall as the tallest.
+private struct CardRow<Content: View>: View {
+    @ViewBuilder var content: () -> Content
     var body: some View {
-        let keys = machine.map { [$0] } ?? [""] + store.remoteHosts
-        HStack(alignment: .top, spacing: 16) {
-            if machine == nil { column("SESSIONS", .sessions) }
-            ForEach(keys, id: \.self) { key in
-                column(key.isEmpty ? "THIS MAC" : key.uppercased(), .machine(key))
-            }
-        }
-        .padding(16)
-    }
-
-    private func column(_ title: String, _ page: Page) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(Theme.label(11)).kerning(1.5).foregroundStyle(Theme.quiet)
-                .padding(.horizontal, 12).padding(.vertical, 10)
-            Rectangle().fill(Theme.faint).frame(height: 1)
-            PanelView(store: store, now: now, scrolls: false, fixedPage: page)
-        }
-        .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.faint, lineWidth: 1))
+        HStack(alignment: .top, spacing: 12, content: content).fixedSize(horizontal: false, vertical: true)
     }
 }
 
-// MARK: History
-
-struct HistoryPage: View {
+/// How much the agents were used, and on what. Agent colours are those of the agent choice at the top.
+struct UsagePage: View {
     @ObservedObject var model: DashboardModel
+    let width: CGFloat
 
     var body: some View {
         let s = model.summary
         let unit = model.range.barUnit
         let per = "per \(model.range.barName)"
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Tile(title: "TOKENS", value: shortTokens(s.billed), note: "+ \(shortTokens(s.cacheRead)) read from cache",
-                     info: Info.tokens(span: spanText))
-                Tile(title: "REPLIES", value: shortTokens(s.replies), note: "model replies, Claude and pi",
-                     info: Info.replies(span: spanText))
-                Tile(title: "SESSIONS", value: "\(s.sessions)", note: "chats and subagents with activity",
-                     info: Info.sessions(span: spanText))
-                Tile(title: "ENERGY", value: energyText(s.kWh), unit: "kWh",
-                     note: s.chipOnly.isEmpty ? "measured minutes only"
-                         : "\(s.chipOnly.sorted().joined(separator: ", ")): chip only",
-                     info: Info.energy(span: spanText))
-                Tile(title: "COST", value: String(format: "%.2f", s.cost), unit: "€", note: "of that energy",
-                     info: Info.cost(span: spanText, price: s.energyOverview.price))
-            }
-
-            ChartCard(title: "TOKENS \(per.uppercased())",
-                      note: model.split == .type ? "all four kinds" : "input, cache writes and output; cache reads left out",
-                      info: Info.tokenChart) {
-                HStack(spacing: 8) {
-                    Text("split by").font(.system(size: 10)).foregroundStyle(Theme.dim)
+        let side = (width - 12) * 0.33
+        let agents = [AgentKind.claude, .pi].map(\.title)       // whose session files can be read
+        let everyone = HistoryRow.agentOrder.map(\.title)
+        VStack(spacing: 12) {
+            StatStrip(stats: [
+                Stat(title: "Tokens", value: shortTokens(s.billed), note: "+ \(shortTokens(s.cacheRead)) read from cache",
+                     info: Info.tokens(span: model.spanText)),
+                Stat(title: "Replies", value: shortTokens(s.replies), info: Info.replies(span: model.spanText)),
+                Stat(title: "Sessions", value: "\(s.sessions)", info: Info.sessions(span: model.spanText)),
+            ])
+            CardRow {
+                ChartCard(title: "Tokens \(per)", info: Info.tokenChart) {
                     Segments {
                         ForEach(TokenSplit.allCases) { split in
                             SegmentButton(title: split.rawValue, selected: model.split == split) { model.split = split }
                         }
                     }
+                } content: {
+                    TimeBars(points: s.tokens, order: s.tokenSeries, colors: tokenColors(s), unit: unit,
+                             start: s.start, end: s.end, format: { shortTokens(Int($0)) }, legend: model.split != .agent)
+                        .frame(minHeight: 240, maxHeight: .infinity)
                 }
-            } content: {
-                TimeBars(points: s.tokens, order: s.tokenSeries, colors: tokenColors(s), unit: unit,
-                         start: s.start, end: s.end, format: { shortTokens(Int($0)) })
-                    .frame(height: 220)
+                ChartCard(title: "Models", info: Info.models) { RankList(items: s.models) }.frame(width: side)
             }
-
-            HStack(alignment: .top, spacing: 12) {
-                ChartCard(title: "REPLIES \(per.uppercased())", note: "how much each agent was used", info: Info.replyChart) {
-                    TimeBars(points: s.replyPoints, order: tokenAgents, colors: tokenAgents.map { Dashboard.color($0) }, unit: unit,
-                             start: s.start, end: s.end, format: { shortTokens(Int($0)) }, labels: 5)
-                        .frame(height: 170)
+            CardRow {
+                ChartCard(title: "Replies \(per)", info: Info.replyChart) {
+                    small(s.replyPoints, agents, unit, s) { shortTokens(Int($0)) }
                 }
-                ChartCard(title: "SESSIONS \(per.uppercased())", note: "sessions with at least one reply", info: Info.sessionChart) {
-                    TimeBars(points: s.sessionPoints, order: tokenAgents, colors: tokenAgents.map { Dashboard.color($0) }, unit: unit,
-                             start: s.start, end: s.end, format: { "\(Int($0))" }, labels: 5)
-                        .frame(height: 170)
+                ChartCard(title: "Sessions \(per)", info: Info.sessionChart) {
+                    small(s.sessionPoints, agents, unit, s) { "\(Int($0))" }
                 }
-                ChartCard(title: "HOURS RUNNING \(per.uppercased())", note: "an agent process was open",
-                          info: Info.running) {
-                    TimeBars(points: s.runningPoints, order: agentSeries, colors: agentColors, unit: unit,
-                             start: s.start, end: s.end, format: { String(format: "%.1f h", $0) }, stacked: false, labels: 5)
-                        .frame(height: 170)
+                ChartCard(title: "Hours open \(per)", info: Info.running) {
+                    small(s.runningPoints, everyone, unit, s, stacked: false) { String(format: $0 < 10 ? "%.1f h" : "%.0f h", $0) }
                 }
-            }
-
-            HStack(alignment: .top, spacing: 12) {
-                ChartCard(title: "TOKENS BY MODEL", note: "every model used, largest first", info: Info.models) {
-                    RankList(items: s.models)
-                }
-                ChartCard(title: "TOKENS BY PROJECT", note: "largest first", info: Info.projects) { RankList(items: s.projects) }
-            }
-
-            HStack(alignment: .top, spacing: 12) {
-                ChartCard(title: "POWER", note: "watts" + chipNote(s), info: Info.power) {
-                    TimeLines(points: s.power, order: s.machines, colors: machineColors(s),
-                              start: s.machineStart, end: s.end, format: { String(format: "%.1f W", $0) })
-                        .frame(height: 190)
-                }
-                ChartCard(title: "ENERGY \(per.uppercased())", note: "kWh" + chipNote(s), info: Info.energyChart) {
-                    TimeBars(points: s.energy, order: s.machines, colors: machineColors(s), unit: unit,
-                             start: s.start, end: s.end, format: { String(format: "%.3f kWh", $0) })
-                        .frame(height: 190)
-                }
-            }
-
-            EnergySection(overview: s.energyOverview)
-
-            HStack(alignment: .top, spacing: 12) {
-                small("CPU", "percent", s.cpu, s) { "\(Int($0.rounded()))%" }
-                small("GPU", "percent", s.gpu, s) { "\(Int($0.rounded()))%" }
-            }
-            HStack(alignment: .top, spacing: 12) {
-                small("TEMPERATURE", "°C, hottest chip sensor", s.temp, s) { "\(Int($0.rounded()))°" }
-                small("MEMORY USED", "GB", s.mem, s) { String(format: "%.0f GB", $0) }
-            }
-
-            if !model.loaded {
-                Text("Loading history…").font(.caption).foregroundStyle(Theme.dim)
+                ChartCard(title: "Projects", info: Info.projects) { RankList(items: s.projects) }.frame(width: side)
             }
         }
     }
 
-    private var agentSeries: [String] { HistoryRow.agentOrder.map(\.title) }
-    /// The agents whose session files can be read.
-    private var tokenAgents: [String] { [AgentKind.claude, .pi].map(\.title) }
-    private var agentColors: [Color] { agentSeries.map { Dashboard.color($0) } }
-    private func machineColors(_ s: DashboardSummary) -> [Color] {
-        s.machines.map { Dashboard.color($0, machines: s.machines) }
+    private func small(_ points: [SeriesPoint], _ order: [String], _ unit: Calendar.Component, _ s: DashboardSummary,
+                       stacked: Bool = true, format: @escaping (Double) -> String) -> some View {
+        TimeBars(points: points, order: order, colors: order.map { Dashboard.color($0) }, unit: unit,
+                 start: s.start, end: s.end, format: format, stacked: stacked, labels: 4, legend: false, axis: { format($0).replacingOccurrences(of: ".0 h", with: " h") })
+            .frame(minHeight: 190, maxHeight: .infinity)
     }
 
     private func tokenColors(_ s: DashboardSummary) -> [Color] {
@@ -372,32 +327,84 @@ struct HistoryPage: View {
         }
         return s.tokenSeries.map { Dashboard.color($0) }
     }
+}
 
-    private func chipNote(_ s: DashboardSummary) -> String {
-        s.chipOnly.isEmpty ? "" : " · \(s.chipOnly.sorted().joined(separator: ", ")): chip only"
+/// What the machines used and what it cost. Machine colours are those of the machine choice at the top.
+struct EnergyPage: View {
+    @ObservedObject var model: DashboardModel
+
+    var body: some View {
+        let s = model.summary
+        let o = s.energyOverview
+        let chip = s.chipOnly.isEmpty ? "" : "\(s.chipOnly.sorted().joined(separator: ", ")): chip only"
+        let year = o.perYear.values.reduce(0, +)
+        VStack(spacing: 12) {
+            StatStrip(stats: [
+                Stat(title: "Energy", value: String(format: s.kWh < 10 ? "%.2f" : "%.1f", s.kWh), unit: "kWh", note: chip,
+                     info: Info.energy(span: model.spanText)),
+                Stat(title: "Cost", value: String(format: "€%.2f", s.cost), info: Info.cost(span: model.spanText, price: o.price)),
+            ] + o.machines.map { name in
+                Stat(title: "\(name), average", value: o.averageWatts[name].map { String(format: "%.1f", $0) } ?? "–", unit: "W",
+                     info: Info.averageDraw)
+            } + [
+                Stat(title: "A year at this pace", value: String(format: "€%.0f", year * o.price),
+                     note: o.machines.map { "\($0) \(EnergyTable.kWh(o.perYear[$0] ?? 0))" }.joined(separator: ", "),
+                     info: Info.year(price: o.price)),
+            ])
+            CardRow {
+                ChartCard(title: "Power", note: chip, info: Info.power) {
+                    TimeLines(points: s.power, order: s.machines, colors: model.colors(s.machines),
+                              start: s.machineStart, end: s.end, format: { String(format: "%.1f W", $0) },
+                              axis: { "\(Int($0)) W" })
+                        .frame(height: 230)
+                }
+                ChartCard(title: "Energy per \(model.range.barName)", note: chip, info: Info.energyChart) {
+                    TimeBars(points: s.energy, order: s.machines, colors: model.colors(s.machines), unit: model.range.barUnit,
+                             start: s.machineStart, end: s.end, format: { String(format: "%.3f kWh", $0) }, legend: false,
+                             axis: { String(format: "%.2f kWh", $0) })
+                        .frame(height: 230)
+                }
+            }
+            CardRow {
+                ChartCard(title: "Energy and cost so far", info: EnergyTable.info(o)) {
+                    if o.since == nil { EmptyNote() } else { EnergyTable(overview: o) }
+                }
+                ChartCard(title: "Energy per week, last 12 weeks", note: chip, info: Info.weeks) {
+                    TimeBars(points: o.weeks, order: o.machines, colors: model.colors(o.machines),
+                             unit: .weekOfYear, start: Date().addingTimeInterval(-11 * 7 * 86400), end: Date(),
+                             format: { String(format: "%.2f kWh · €%.2f", $0, $0 * o.price) }, labels: 6, legend: false,
+                             axis: { String(format: "%.1f kWh", $0) })
+                        .frame(minHeight: 200, maxHeight: .infinity)
+                }
+            }
+        }
     }
+}
 
-    private func small(_ title: String, _ note: String, _ points: [SeriesPoint], _ s: DashboardSummary,
-                       format: @escaping (Double) -> String) -> some View {
-        ChartCard(title: title, note: note) {
-            TimeLines(points: points, order: s.machines, colors: machineColors(s),
-                      start: s.machineStart, end: s.end, format: format)
-                .frame(height: 150)
+/// CPU, GPU, temperature and memory over time.
+struct MachinesPage: View {
+    @ObservedObject var model: DashboardModel
+
+    var body: some View {
+        let s = model.summary
+        VStack(spacing: 12) {
+            CardRow {
+                chart("CPU", Info.cpu, s.cpu, s) { "\(Int($0.rounded()))%" }
+                chart("GPU", Info.gpu, s.gpu, s) { "\(Int($0.rounded()))%" }
+            }
+            CardRow {
+                chart("Temperature", Info.temperature, s.temp, s) { "\(Int($0.rounded()))°C" }
+                chart("Memory used", Info.memory, s.mem, s) { String(format: "%.0f GB", $0) }
+            }
         }
     }
 
-    private func energyText(_ kWh: Double) -> String {
-        String(format: kWh < 10 ? "%.2f" : "%.1f", kWh)
-    }
-
-    private var spanText: String {
-        switch model.range {
-        case .day: return "the last 24 hours"
-        case .week: return "the last 7 days"
-        case .month: return "the last 30 days"
-        case .quarter: return "the last 90 days"
-        case .year: return "the last year"
-        case .all: return "everything recorded"
+    private func chart(_ title: String, _ info: String, _ points: [SeriesPoint], _ s: DashboardSummary,
+                       format: @escaping (Double) -> String) -> some View {
+        ChartCard(title: title, info: info) {
+            TimeLines(points: points, order: s.machines, colors: model.colors(s.machines),
+                      start: s.machineStart, end: s.end, format: format)
+                .frame(height: 280)
         }
     }
 }
@@ -406,10 +413,10 @@ struct HistoryPage: View {
 enum Info {
     static func tokens(span: String) -> String {
         """
-        Tokens the models processed anew in \(span), for the agents selected at the top: input sent, \
+        Tokens the models processed anew in \(span), for the agents and machines selected at the top: input sent, \
         input written to the prompt cache, and output, added up over every reply.
 
-        Counted from the session files of Claude Code and pi on both machines; each reply is counted once. \
+        Counted from the session files of Claude Code and pi; each reply is counted once. \
         Hermes is not included: its files can't be read.
 
         The figure below is cache reads: earlier context the model re-read from its cache. They are left out \
@@ -427,14 +434,14 @@ enum Info {
 
     static func energy(span: String) -> String {
         """
-        Electricity used in \(span) by both machines together, in kilowatt-hours. Each measured minute \
+        Electricity used in \(span) by the machines selected at the top, in kilowatt-hours. Each measured minute \
         counts at the watts measured in it (1 W for a minute is 1/60 Wh).
 
         MacBook: the whole machine, measured only while Agent Watcher runs on it.
         Studio: the chip only (CPU, GPU and Neural Engine), recorded every minute around the clock. \
         Memory, SSD, fans and power supply are not included; the whole machine uses more.
 
-        Minutes nobody measured count as nothing, so this is a lower bound. The agent filter does not change it.
+        Minutes nobody measured count as nothing, so this is a lower bound.
         """
     }
 
@@ -442,7 +449,7 @@ enum Info {
         "The energy of \(span) times the electricity price, \(String(format: "€%.2f", price)) per kWh. Change the price in the panel's settings (gear icon). Like the energy, a lower bound."
     }
 
-    static let tokenChart = "The token figure above, per bar. Split by agent, by kind (cache reads included), or by model: up to four models of each selected agent, the rest as Other. Those are the largest, but the newest model always gets a place. An agent's largest model has the agent's colour (Claude red, pi yellow), the others their own. Hover a bar to see each series' exact value." 
+    static let tokenChart = "Input, cache writes and output per bar; cache reads only when split by type. Split by agent, by type, or by model: up to four models of each selected agent, the rest as Other. Those are the largest, but the newest model always gets a place. An agent's largest model has the agent's colour (Claude red, pi yellow), the others their own. Hover a bar to see each series' exact value." 
     static let replyChart = "Model replies per bar, per agent: the clearest measure of how much each agent was used."
     static let sessionChart = "Sessions (chats and subagents) with at least one reply in the bar's hour, day or week."
     static let running = "Hours in which a process of the agent was open on either machine, from the once-a-minute history. Open is not busy: Claude Code uses almost no CPU while it works, so this can't tell the two apart. It is the only measure for Hermes, whose files can't be read."
@@ -450,6 +457,15 @@ enum Info {
     static let projects = "Tokens per project folder, for the selected agents."
     static let power = "Watts over time, averaged per point. MacBook: the whole machine, while Agent Watcher runs. Studio: the chip only."
     static let energyChart = "Energy per bar and machine, in kWh. Gaps in the measurements count as nothing."
+    static let weeks = "Energy per calendar week over the last 12 weeks, whatever span is chosen above. Hover a bar for its cost."
+    static let averageDraw = "Mean watts over the measured minutes of the last 30 days, whatever span is chosen above. MacBook: the whole machine. Studio: the chip only."
+    static func year(price: Double) -> String {
+        "The energy of the last 30 days (or since the first measurement, if shorter) per day, times 365, at \(String(format: "€%.2f", price)) per kWh. Unmeasured minutes count as nothing, so this is a lower bound."
+    }
+    static let cpu = "Processor load in percent of all cores, averaged per point."
+    static let gpu = "Graphics processor load in percent, averaged per point."
+    static let temperature = "The hottest sensor on the chip, in °C, averaged per point."
+    static let memory = "Memory in use, in GB, averaged per point: apps, wired and compressed memory, without the file cache."
 }
 
 /// A small "i" that explains the figure next to it when pointed at.
@@ -473,39 +489,52 @@ struct InfoButton: View {
     }
 }
 
-struct Tile: View {
+struct Stat: Identifiable {
     let title: String
     let value: String
-    var unit: String? = nil
-    let note: String
-    var info: String? = nil
+    var unit = ""
+    var note = ""
+    let info: String
+    var id: String { title }
+}
+
+/// The page's main figures, side by side in one card.
+struct StatStrip: View {
+    let stats: [Stat]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Text(title).font(Theme.label()).kerning(1).foregroundStyle(Theme.dim)
-                if let info { InfoButton(text: info) }
+        HStack(alignment: .top, spacing: 16) {
+            ForEach(stats) { stat in
+                if stat.id != stats.first?.id { Rectangle().fill(Theme.faint).frame(width: 1) }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(stat.title.uppercased()).font(Theme.label()).kerning(1).foregroundStyle(Theme.quiet).lineLimit(1)
+                        InfoButton(text: stat.info)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(stat.value).font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                        Text(stat.unit).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                        Text(stat.note).font(.system(size: 10)).foregroundStyle(Theme.dim).padding(.leading, 4)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
-                if let unit { Text(unit).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.dim) }
-            }
-            Text(note).font(.system(size: 10)).foregroundStyle(Theme.dim).lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 14).padding(.vertical, 10)
         .card()
     }
 }
 
 struct ChartCard<Accessory: View, Content: View>: View {
     let title: String
-    let note: String
+    let note: String            // only what is needed to read the figures; the rest is in `info`
     var info: String?
     @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var content: () -> Content
 
-    init(title: String, note: String, info: String? = nil, @ViewBuilder accessory: @escaping () -> Accessory,
+    init(title: String, note: String = "", info: String? = nil, @ViewBuilder accessory: @escaping () -> Accessory,
          @ViewBuilder content: @escaping () -> Content) {
         self.title = title; self.note = note; self.info = info; self.accessory = accessory; self.content = content
     }
@@ -513,7 +542,7 @@ struct ChartCard<Accessory: View, Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(Theme.label()).kerning(1).foregroundStyle(Theme.quiet)
+                Text(title.uppercased()).font(Theme.label()).kerning(1).foregroundStyle(Theme.quiet).lineLimit(1).fixedSize()
                 if let info { InfoButton(text: info) }
                 Text(note).font(.system(size: 10)).foregroundStyle(Theme.dim).lineLimit(1)
                 Spacer()
@@ -521,14 +550,14 @@ struct ChartCard<Accessory: View, Content: View>: View {
             }
             content()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card()
     }
 }
 
 extension ChartCard where Accessory == EmptyView {
-    init(title: String, note: String, info: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(title: String, note: String = "", info: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.init(title: title, note: note, info: info, accessory: { EmptyView() }, content: content)
     }
 }
@@ -536,24 +565,31 @@ extension ChartCard where Accessory == EmptyView {
 /// A named list with bars scaled to the largest entry.
 struct RankList: View {
     let items: [Ranked]
+    private let limit = 10
+    @State private var showAll = false
 
     var body: some View {
         let top = items.map(\.value).max() ?? 1
         VStack(spacing: 7) {
             if items.isEmpty { EmptyNote() }
-            ForEach(items) { item in
-                HStack(spacing: 10) {
+            ForEach(showAll ? items : Array(items.prefix(limit))) { item in
+                HStack(spacing: 8) {
                     if let agent = item.agent {
                         Circle().fill(Dashboard.color(agent.title)).frame(width: 6, height: 6).help(agent.title)
                     }
-                    Text(item.name).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                        .frame(width: 210, alignment: .leading)
+                    // "mlx-community/Qwen…" reads better without its publisher; the full name is a hover away.
+                    Text(item.agent == nil ? item.name : (item.name as NSString).lastPathComponent)
+                        .font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                        .frame(width: 150, alignment: .leading).help(item.name)
                     Bar(fraction: top > 0 ? item.value / top : 0, color: Dashboard.light, height: 6)
                     Text(shortTokens(Int(item.value))).font(.system(size: 11, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(Theme.quiet).frame(width: 52, alignment: .trailing)
+                        .foregroundStyle(Theme.quiet).frame(width: 40, alignment: .trailing)
                     Text("\(shortTokens(item.replies)) repl.").font(.system(size: 10, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.dim).frame(width: 62, alignment: .trailing)
                 }
+            }
+            if items.count > limit {
+                MoreButton(expanded: $showAll, more: "\(items.count - limit) more").frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -648,6 +684,8 @@ struct TimeBars: View {
     let format: (Double) -> String
     var stacked = true
     var labels = 10             // about how many dates fit under the chart
+    var legend = true           // off where the choices at the top already show the colours
+    var axis: ((Double) -> String)? = nil       // shorter than the hover values, if given
     @State private var hover: Date?
 
     var body: some View {
@@ -680,9 +718,9 @@ struct TimeBars: View {
                     .placed(at: slot, proxy: proxy, unit: unit)
                 }
             }
-            .chartYAxis { valueAxis(format) }
+            .chartYAxis { valueAxis(axis ?? format) }
             .chartXAxis { barAxis() }
-            .chartLegend(order.count > 1 ? .visible : .hidden)
+            .chartLegend(legend && order.count > 1 ? .visible : .hidden)
             .chartLegend(position: .top, alignment: .leading, spacing: 6)
         }
     }
@@ -711,6 +749,7 @@ struct TimeLines: View {
     let start: Date
     let end: Date
     let format: (Double) -> String
+    var axis: ((Double) -> String)? = nil
     @State private var hover: Date?
 
     var body: some View {
@@ -747,10 +786,9 @@ struct TimeLines: View {
                     .placed(at: at, proxy: proxy, unit: .hour)
                 }
             }
-            .chartYAxis { valueAxis(format) }
-            .chartXAxis { timeAxis() }
-            .chartLegend(order.count > 1 ? .visible : .hidden)
-            .chartLegend(position: .top, alignment: .leading, spacing: 6)
+            .chartYAxis { valueAxis(axis ?? format) }
+            .chartXAxis { timeAxis(until: end.addingTimeInterval(-0.05 * end.timeIntervalSince(start))) }
+            .chartLegend(.hidden)       // the machine choice at the top shows the colours
         }
     }
 
@@ -774,43 +812,26 @@ private func valueAxis(_ format: @escaping (Double) -> String) -> some AxisConte
     }
 }
 
-private func timeAxis() -> some AxisContent {
-    AxisMarks(values: .automatic(desiredCount: 7)) { _ in
+/// No label past `until`: too close to the right edge it would be cut off.
+private func timeAxis(until: Date) -> some AxisContent {
+    AxisMarks(values: .automatic(desiredCount: 7)) { value in
         AxisGridLine().foregroundStyle(Color.white.opacity(0.07))
-        AxisValueLabel().font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
+        if let date = value.as(Date.self), date <= until {
+            AxisValueLabel().font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.dim)
+        }
     }
 }
 
 // MARK: Energy and cost
 
-/// Energy and cost over fixed spans, per machine, with weekly totals and the yearly pace.
-struct EnergySection: View {
+/// Energy and cost over fixed spans, per machine.
+struct EnergyTable: View {
     let overview: EnergyOverview
 
-    var body: some View {
-        let o = overview
-        ChartCard(title: "ENERGY AND COST", note: "fixed spans, independent of the span chosen above",
-                  info: EnergySection.info(o)) {
-            if o.since == nil {
-                EmptyNote()
-            } else {
-                HStack(alignment: .top, spacing: 24) {
-                    table(o).frame(minWidth: 520)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("PER WEEK").font(Theme.label(9)).kerning(1).foregroundStyle(Theme.dim)
-                        TimeBars(points: o.weeks, order: o.machines,
-                                 colors: o.machines.map { Dashboard.color($0, machines: o.machines) },
-                                 unit: .weekOfYear, start: Date().addingTimeInterval(-11 * 7 * 86400), end: Date(),
-                                 format: { String(format: "%.2f kWh · €%.2f", $0, $0 * o.price) }, labels: 6)
-                            .frame(height: 170)
-                    }
-                }
-            }
-        }
-    }
+    var body: some View { table(overview).frame(maxWidth: .infinity, alignment: .leading) }
 
     private func table(_ o: EnergyOverview) -> some View {
-        Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 7) {
+        Grid(alignment: .trailing, horizontalSpacing: 28, verticalSpacing: 9) {
             GridRow {
                 Text("").gridColumnAlignment(.leading)
                 ForEach(o.machines, id: \.self) { name in
@@ -825,34 +846,14 @@ struct EnergySection: View {
                     Text(span.title).font(.system(size: 11)).foregroundStyle(Theme.quiet)
                     ForEach(o.machines, id: \.self) { name in
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text(kWh(span.kWh[name] ?? 0)).font(.system(size: 12, design: .monospaced).monospacedDigit())
+                            Text(Self.kWh(span.kWh[name] ?? 0)).font(.system(size: 12, design: .monospaced).monospacedDigit())
                             Text(coverage(span, name)).font(.system(size: 9)).foregroundStyle(Theme.dim)
                         }
                     }
-                    Text(kWh(span.total)).font(.system(size: 12, weight: .semibold, design: .monospaced).monospacedDigit())
+                    Text(Self.kWh(span.total)).font(.system(size: 12, weight: .semibold, design: .monospaced).monospacedDigit())
                     Text(String(format: "€%.2f", span.total * o.price))
                         .font(.system(size: 12, weight: .semibold, design: .monospaced).monospacedDigit())
                 }
-            }
-            Divider().gridCellUnsizedAxes(.horizontal)
-            GridRow {
-                Text("Average draw").font(.system(size: 11)).foregroundStyle(Theme.quiet)
-                ForEach(o.machines, id: \.self) { name in
-                    Text(o.averageWatts[name].map { String(format: "%.1f W", $0) } ?? "–")
-                        .font(.system(size: 12, design: .monospaced).monospacedDigit())
-                }
-                Text(""); Text("")
-            }
-            GridRow {
-                Text("A year at this pace").font(.system(size: 11)).foregroundStyle(Theme.quiet)
-                ForEach(o.machines, id: \.self) { name in
-                    Text(o.perYear[name].map(kWh) ?? "–").font(.system(size: 12, design: .monospaced).monospacedDigit())
-                }
-                let year = o.perYear.values.reduce(0, +)
-                Text(kWh(year)).font(.system(size: 12, weight: .semibold, design: .monospaced).monospacedDigit())
-                Text(String(format: "€%.0f", year * o.price))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced).monospacedDigit())
-                    .foregroundStyle(Theme.warn)
             }
         }
     }
@@ -861,7 +862,7 @@ struct EnergySection: View {
         Text(text.uppercased()).font(Theme.label(9)).kerning(1).foregroundStyle(Theme.dim)
     }
 
-    private func kWh(_ v: Double) -> String {
+    static func kWh(_ v: Double) -> String {
         String(format: v < 1 ? "%.3f kWh" : v < 100 ? "%.2f kWh" : "%.0f kWh", v)
     }
 
@@ -883,10 +884,7 @@ struct EnergySection: View {
         has measurements: the MacBook is measured only while Agent Watcher runs on it, the Studio around \
         the clock by its recorder. Unmeasured minutes count as nothing, so the figures are lower bounds.
 
-        Studio figures are the chip only (CPU, GPU and Neural Engine), not the whole machine.
-
-        Average draw: mean watts over the measured minutes of the last 30 days. A year at this pace: \
-        energy of the last 30 days (or since the first measurement, if shorter) per day, times 365. \
+        Studio figures are the chip only (CPU, GPU and Neural Engine), not the whole machine. \
         Cost at \(String(format: "€%.2f", o.price)) per kWh, set in the panel's settings.
         """
     }
