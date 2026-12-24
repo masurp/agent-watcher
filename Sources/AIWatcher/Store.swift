@@ -78,6 +78,9 @@ final class Store: ObservableObject {
             self.open(s)
         }
         notifier.setUp()
+        HotKey.shared.onDashboard = { [weak self] in
+            if let self { DashboardWindowController.shared.toggle(store: self) }
+        }
         DispatchQueue.main.async { HotKey.shared.apply() }      // once the app is running
         tick()
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }

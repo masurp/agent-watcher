@@ -7,7 +7,7 @@ A macOS menu bar app that shows all your open AI agent sessions in one place: wh
 </p>
 
 - **See who needs you.** The menu bar icon counts the sessions that need your attention, and a notification tells you when one finishes or asks a question.
-- **Jump to it.** Press ⌃⌥A to open the panel, and click a session to open its folder in VS Code.
+- **Jump to it.** Press ⌃⌥A to open the panel or ⌃⌥D for the dashboard, and click a session to open its folder in VS Code.
 - **Stay within your limits.** Claude plan limits, token use and how full each session's context is.
 - **Watch the machines.** CPU, GPU, temperature, memory, power and loaded local models, per Mac.
 - **Look back.** A dashboard with tokens, models, projects, energy and cost over time.
@@ -58,7 +58,7 @@ To keep it, move `Agent Watcher.app` to `/Applications` and turn on **Launch at 
 - **Click to open:** opens the session's folder in VS Code, over Remote-SSH for remote sessions.
 - **Notifications** when a session finishes or gets blocked on you, with a different sound for "needs your input". Clicking a notification opens that session.
 - **Several agents in one repo:** a yellow note when two or more agents are active in the same repository on the same machine, since they can overwrite each other's changes. Git worktrees count as separate repositories.
-- **Keyboard shortcut:** ⌃⌥A opens and closes the panel from any app. Settings offers two other combinations, or none.
+- **Keyboard shortcuts:** from any app, ⌃⌥A opens and closes the panel and ⌃⌥D the dashboard. Settings offers other combinations, or none.
 - **Stale-session cleanup:** sessions idle for more than 12 hours fold away behind a bar that shows how many there are and how much memory they hold. You can end idle Claude Code sessions from there; the chat stays in history and can be resumed.
 - **Claude plan limits:** how much of your plan's current session (5 hours) and weekly limits is used, with the time each resets: the same figures as Claude Code's Account & usage screen. Agent Watcher reads them from the copy Claude Code keeps in `~/.claude.json`. It needs no login or network, and it is as fresh as Claude Code's last check, shown as "as of". A notification tells you when a limit passes 80%, and again at 95%.
 - **Token usage:** Claude Code tokens used on this Mac over the last 5 hours, today and the last 7 days.
@@ -77,7 +77,7 @@ One page per machine (this Mac and each SSH host) with:
 
 ### Dashboard
 
-The expand button in the panel's header opens the dashboard in its own window (the green button makes it full screen). It has four pages, each showing only the choices that apply to it (machine, agent, time span: 24 hours, 7, 30 or 90 days, a year, or everything recorded). Where charts are coloured by agent or machine, those choices double as the legend.
+The expand button in the panel's header, or ⌃⌥D, opens the dashboard in its own window (the green button makes it full screen). It has four pages, each showing only the choices that apply to it (machine, agent, time span: 24 hours, 7, 30 or 90 days, a year, or everything recorded). Where charts are coloured by agent or machine, those choices double as the legend.
 
 - **Live:** sessions that are working or need you in full, the others on one line each, with the Claude plan limits below; next to them a column per machine.
 - **Usage:** what the agents did.
@@ -180,7 +180,7 @@ Notifications include the session's title and a line of the agent's last message
 
 ```sh
 python3 -m unittest discover -s Tests -p '*_test.py'   # the status script, recorder and token scanner (58 tests)
-swift test                                            # thresholds, power, history, dashboard sums, window pinning, alerts (41 tests)
+swift test                                            # thresholds, power, history, dashboard sums, window pinning, alerts, shortcuts (42 tests)
 ```
 
 The Python tests load the scripts straight out of `Metrics.swift` and `UsageHistory.swift`, so they always test the scripts the app ships. Expected values are worked out by hand or taken from real command output. The tests for the machine pages and power were each checked by a mutation audit: a one-line change to the code it covers was applied and the test was seen to fail. The history and dashboard tests were spot-checked the same way with eight changes. The end-to-end tests run the real script on the machine running the tests and check relationships that must hold anywhere, for example that the memory segments add up to the installed RAM and that free disk space matches `df`.
@@ -218,7 +218,7 @@ A few command-line flags help when something looks wrong:
 
 Set `AIWATCHER_DATA` to a folder to make the app read and write its history there instead of Application Support.
 
-Window behaviour can't be seen from a terminal, so the app can be driven and observed from one. Start it with `AIWATCHER_DEBUG_LOG=<file>`; it then logs every position its panel is asked to take, and accepts commands as the object of the distributed notification `nl.masur.aiwatcher.debug`: `panel` (click the menu bar icon), `page:sessions`, `page:local` or `page:<host>`, `dashboard`, and `frames` (log every window's frame). `Sources/AIWatcher/DebugHook.swift` has the details.
+Window behaviour can't be seen from a terminal, so the app can be driven and observed from one. Start it with `AIWATCHER_DEBUG_LOG=<file>`; it then logs every position its panel is asked to take, and accepts commands as the object of the distributed notification `nl.masur.aiwatcher.debug`: `panel` (click the menu bar icon), `page:sessions`, `page:local` or `page:<host>`, `dashboard`, `shortcut:panel` or `shortcut:dashboard` (as if the keys were pressed), and `frames` (log every window's frame). `Sources/AIWatcher/DebugHook.swift` has the details.
 
 **How the panel is pinned.** SwiftUI's menu bar panel overrides its frame setters to snap itself back under its icon, and undoes a frame set from inside a move or resize notification. `WindowPin.swift` therefore replaces those setters on the panel's class: each requested frame is rewritten to the top-right corner and applied with `NSWindow`'s own implementation. The panel also has one fixed height on every page, so it never resizes.
 
@@ -248,7 +248,7 @@ Window behaviour can't be seen from a terminal, so the app can be driven and obs
 | `Sources/AIWatcher/Store.swift` | Polling, state, "seen" tracking, grouping and notifications |
 | `Sources/AIWatcher/Notifier.swift` | macOS notifications |
 | `Sources/AIWatcher/PlanAlerts.swift` | Decides when a Claude plan limit is worth a notification |
-| `Sources/AIWatcher/HotKey.swift` | The keyboard shortcut for the panel |
+| `Sources/AIWatcher/HotKey.swift` | The keyboard shortcuts for the panel and the dashboard |
 | `Sources/AIWatcher/Demo.swift` | Invented data for the pictures in this README |
 | `Sources/AIWatcher/Views.swift` | The interface |
 | `Sources/AIWatcher/main.swift` | App entry point and debug flags |

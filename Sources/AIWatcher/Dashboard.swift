@@ -212,6 +212,12 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
     static let shared = DashboardWindowController()
     private var window: NSWindow?
 
+    /// The shortcut's action: closes the dashboard when it is in front, otherwise brings it there.
+    func toggle(store: Store) {
+        DebugHook.log("dashboard: open=\(window != nil) key=\(window?.isKeyWindow ?? false) active=\(NSApp.isActive)")
+        if let window, window.isKeyWindow, NSApp.isActive { window.performClose(nil) } else { show(store: store) }
+    }
+
     func show(store: Store) {
         NSApp.setActivationPolicy(.regular)
         if window == nil {

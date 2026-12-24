@@ -264,8 +264,20 @@ struct SettingsView: View {
     @AppStorage("remoteHosts") private var remoteHosts = ""
     @AppStorage("notifications") private var notifications = true
     @AppStorage("pricePerKWh") private var price = 0.30
-    @AppStorage(HotKey.setting) private var shortcut = HotKey.Choice.controlOption.rawValue
+    @AppStorage(HotKey.Target.panel.setting) private var shortcut = HotKey.Target.panel.choices[0]
+    @AppStorage(HotKey.Target.dashboard.setting) private var dashboardShortcut = HotKey.Target.dashboard.choices[0]
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+
+    private func shortcutPicker(_ title: String, _ target: HotKey.Target, _ choice: Binding<String>) -> some View {
+        HStack {
+            Text(title).font(.caption).foregroundStyle(Theme.dim)
+            Picker("", selection: choice) {
+                ForEach(target.choices, id: \.self) { Text($0).tag($0) }
+            }
+            .labelsHidden().controlSize(.small).fixedSize()
+            .onChange(of: choice.wrappedValue) { _, _ in HotKey.shared.apply() }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -293,14 +305,8 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder).controlSize(.small).frame(width: 60)
                 Text("€ per kWh").font(.caption).foregroundStyle(Theme.dim)
             }
-            HStack {
-                Text("Open panel with").font(.caption).foregroundStyle(Theme.dim)
-                Picker("", selection: $shortcut) {
-                    ForEach(HotKey.Choice.allCases) { Text($0.rawValue).tag($0.rawValue) }
-                }
-                .labelsHidden().controlSize(.small).fixedSize()
-                .onChange(of: shortcut) { _, _ in HotKey.shared.apply() }
-            }
+            shortcutPicker("Open panel with", .panel, $shortcut)
+            shortcutPicker("Open dashboard with", .dashboard, $dashboardShortcut)
         }
     }
 }

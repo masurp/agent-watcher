@@ -44,3 +44,10 @@ final class RepoClashTests: XCTestCase {
         XCTAssertEqual(group([.busy, .waiting, .idle]).clash, "2 agents active in this repo")
     }
 }
+
+final class HotKeyTests: XCTestCase {
+    func testChoicesMapToCarbonModifiers() {
+        // Carbon's masks: command 256, option 2048, control 4096.
+        XCTAssertEqual(["⌃⌥D", "⌥⌘A", "⌃⌥⌘D"].map(HotKey.modifiers), [6144, 2304, 6400])
+    }
+}

@@ -48,6 +48,10 @@ enum DebugHook {
                     base(w, sel, r, true)
                     log("right after NSWindow's own setFrame to \(r.origin): \(w.frame)")
                 }
+            } else if command == "shortcut:panel" {
+                HotKey.shared.simulate(.panel)
+            } else if command == "shortcut:dashboard" {
+                HotKey.shared.simulate(.dashboard)
             } else if command == "dashboard" {
                 DashboardWindowController.shared.show(store: store)
             }

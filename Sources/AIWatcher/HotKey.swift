@@ -11,43 +11,72 @@ enum StatusPanel {
     }
 }
 
-/// A system-wide keyboard shortcut for the panel. Registered hot keys need no permission:
-/// macOS reports only this one combination, never other typing.
+/// System-wide keyboard shortcuts for the panel and the dashboard. Registered hot keys need no
+/// permission: macOS reports only these combinations, never other typing.
 final class HotKey {
     static let shared = HotKey()
-    static let setting = "shortcut"
 
-    enum Choice: String, CaseIterable, Identifiable {
-        case controlOption = "⌃⌥A", optionCommand = "⌥⌘A", all = "⌃⌥⌘A", off = "Off"
-        var id: String { rawValue }
-        var modifiers: Int? {
-            switch self {
-            case .controlOption: return controlKey | optionKey
-            case .optionCommand: return optionKey | cmdKey
-            case .all: return controlKey | optionKey | cmdKey
-            case .off: return nil
-            }
+    enum Target: UInt32, CaseIterable {
+        case panel = 1, dashboard = 2
+
+        var setting: String { self == .panel ? "shortcut" : "dashboardShortcut" }
+        /// The first is the default. ⌥⌘D is left out: macOS uses it to hide the Dock.
+        var choices: [String] { self == .panel ? ["⌃⌥A", "⌥⌘A", "⌃⌥⌘A", "Off"] : ["⌃⌥D", "⌃⌥⌘D", "Off"] }
+        var keyCode: Int { self == .panel ? kVK_ANSI_A : kVK_ANSI_D }
+    }
+
+    /// Shows or hides the dashboard; set by the store.
+    var onDashboard: () -> Void = {}
+    private var keys: [Target: EventHotKeyRef] = [:]
+    private var handler: EventHandlerRef?
+    private static let signature: OSType = 0x4147_5754      // "AGWT"
+
+    static func modifiers(_ choice: String) -> Int {
+        (choice.contains("⌃") ? controlKey : 0) | (choice.contains("⌥") ? optionKey : 0) | (choice.contains("⌘") ? cmdKey : 0)
+    }
+
+    /// Registers the shortcuts chosen in settings, in place of the previous ones.
+    func apply() {
+        keys.values.forEach { UnregisterEventHotKey($0) }
+        keys = [:]
+        installHandler()
+        for target in Target.allCases {
+            let stored = UserDefaults.standard.string(forKey: target.setting)
+            let choice = stored.flatMap { target.choices.contains($0) ? $0 : nil } ?? target.choices[0]
+            guard choice != "Off" else { continue }
+            var key: EventHotKeyRef?
+            let result = RegisterEventHotKey(UInt32(target.keyCode), UInt32(Self.modifiers(choice)),
+                                             EventHotKeyID(signature: Self.signature, id: target.rawValue),
+                                             GetApplicationEventTarget(), 0, &key)
+            keys[target] = key
+            DebugHook.log("shortcut \(choice): \(result == noErr ? "registered" : "failed (\(result))")")
         }
     }
 
-    private var key: EventHotKeyRef?
-    private var handler: EventHandlerRef?
+    private func installHandler() {
+        guard handler == nil else { return }
+        var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var id = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                              MemoryLayout<EventHotKeyID>.size, nil, &id)
+            guard let target = Target(rawValue: id.id) else { return OSStatus(eventNotHandledErr) }
+            DispatchQueue.main.async {
+                DebugHook.log("shortcut pressed: \(target)")
+                target == .panel ? StatusPanel.toggle() : HotKey.shared.onDashboard()
+            }
+            return noErr
+        }, 1, &pressed, nil, &handler)
+    }
 
-    /// Registers the shortcut chosen in settings, in place of the previous one.
-    func apply() {
-        if let key { UnregisterEventHotKey(key) }
-        key = nil
-        let choice = UserDefaults.standard.string(forKey: Self.setting).flatMap(Choice.init) ?? .controlOption
-        guard let modifiers = choice.modifiers else { return }
-        if handler == nil {
-            var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-                DispatchQueue.main.async { StatusPanel.toggle() }
-                return noErr
-            }, 1, &pressed, nil, &handler)
-        }
-        let id = EventHotKeyID(signature: 0x4147_5754, id: 1)      // "AGWT"
-        let result = RegisterEventHotKey(UInt32(kVK_ANSI_A), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &key)
-        DebugHook.log("shortcut \(choice.rawValue): \(result == noErr ? "registered" : "failed (\(result))")")
+    /// Delivers the event macOS sends for a shortcut, for the debug hook.
+    func simulate(_ target: Target) {
+        var event: EventRef?
+        CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event)
+        var id = EventHotKeyID(signature: Self.signature, id: target.rawValue)
+        SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                          MemoryLayout<EventHotKeyID>.size, &id)
+        SendEventToEventTarget(event, GetApplicationEventTarget())
+        ReleaseEvent(event)
     }
 }
