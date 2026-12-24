@@ -33,11 +33,7 @@ enum DebugHook {
             if command == "activate" {
                 NSApp.activate(ignoringOtherApps: true)
             } else if command == "panel" {
-                func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
-                let button = NSApp.windows.compactMap { $0.contentView }.flatMap(all)
-                    .compactMap { $0 as? NSStatusBarButton }.first
-                log(button == nil ? "no status bar button found" : "clicking status bar button")
-                button?.performClick(nil)
+                StatusPanel.toggle()
             } else if command.hasPrefix("page:") {
                 let name = String(command.dropFirst(5))
                 store.page = name == "sessions" ? .sessions : .machine(name == "local" ? "" : name)

@@ -437,9 +437,10 @@ enum Info {
         Electricity used in \(span) by the machines selected at the top, in kilowatt-hours. Each measured minute \
         counts at the watts measured in it (1 W for a minute is 1/60 Wh).
 
-        MacBook: the whole machine, measured only while Agent Watcher runs on it.
-        Studio: the chip only (CPU, GPU and Neural Engine), recorded every minute around the clock. \
-        Memory, SSD, fans and power supply are not included; the whole machine uses more.
+        Some Macs report the whole machine's power, others the chip only (CPU, GPU and Neural Engine). \
+        Chip-only figures leave out memory, SSD, fans and power supply; the whole machine uses more.
+
+        A Mac with the recorder is measured around the clock, others only while Agent Watcher runs.
 
         Minutes nobody measured count as nothing, so this is a lower bound.
         """
@@ -452,13 +453,13 @@ enum Info {
     static let tokenChart = "Input, cache writes and output per bar; cache reads only when split by type. Split by agent, by type, or by model: up to four models of each selected agent, the rest as Other. Those are the largest, but the newest model always gets a place. An agent's largest model has the agent's colour (Claude red, pi yellow), the others their own. Hover a bar to see each series' exact value." 
     static let replyChart = "Model replies per bar, per agent: the clearest measure of how much each agent was used."
     static let sessionChart = "Sessions (chats and subagents) with at least one reply in the bar's hour, day or week."
-    static let running = "Hours in which a process of the agent was open on either machine, from the once-a-minute history. Open is not busy: Claude Code uses almost no CPU while it works, so this can't tell the two apart. It is the only measure for Hermes, whose files can't be read."
+    static let running = "Hours in which a process of the agent was open on any watched machine, from the once-a-minute history. Open is not busy: Claude Code uses almost no CPU while it works, so this can't tell the two apart. It is the only measure for Hermes, whose files can't be read."
     static let models = "Every model used in the span by the selected agents, with its tokens (input, cache writes and output) and number of replies. Local models answer with far fewer tokens than Claude, so compare their replies too."
     static let projects = "Tokens per project folder, for the selected agents."
-    static let power = "Watts over time, averaged per point. MacBook: the whole machine, while Agent Watcher runs. Studio: the chip only."
+    static let power = "Watts over time, averaged per point. The whole machine where the Mac reports it, otherwise the chip only."
     static let energyChart = "Energy per bar and machine, in kWh. Gaps in the measurements count as nothing."
     static let weeks = "Energy per calendar week over the last 12 weeks, whatever span is chosen above. Hover a bar for its cost."
-    static let averageDraw = "Mean watts over the measured minutes of the last 30 days, whatever span is chosen above. MacBook: the whole machine. Studio: the chip only."
+    static let averageDraw = "Mean watts over the measured minutes of the last 30 days, whatever span is chosen above. The whole machine where the Mac reports it, otherwise the chip only."
     static func year(price: Double) -> String {
         "The energy of the last 30 days (or since the first measurement, if shorter) per day, times 365, at \(String(format: "€%.2f", price)) per kWh. Unmeasured minutes count as nothing, so this is a lower bound."
     }
@@ -881,10 +882,10 @@ struct EnergyTable: View {
         with the first measurement (\(since)).
 
         Each measured minute counts at the watts measured in it. "% measured" is how much of the span \
-        has measurements: the MacBook is measured only while Agent Watcher runs on it, the Studio around \
-        the clock by its recorder. Unmeasured minutes count as nothing, so the figures are lower bounds.
+        has measurements: a Mac with the recorder is measured around the clock, others only while \
+        Agent Watcher runs. Unmeasured minutes count as nothing, so the figures are lower bounds.
 
-        Studio figures are the chip only (CPU, GPU and Neural Engine), not the whole machine. \
+        Where a Mac reports only its chip's power (CPU, GPU and Neural Engine), the whole machine uses more. \
         Cost at \(String(format: "€%.2f", o.price)) per kWh, set in the panel's settings.
         """
     }

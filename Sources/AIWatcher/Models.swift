@@ -53,6 +53,11 @@ struct SessionGroup: Identifiable {
     var name: String
     var host: String?
     var sessions: [(session: Session, state: DisplayState)]
+
+    /// Agents in the middle of a turn here: working, or halted on a question. Two or more can
+    /// overwrite each other's changes. (Git worktrees are separate folders, so separate groups.)
+    var midTurn: Int { sessions.filter { $0.session.state == .busy || $0.session.state == .waiting }.count }
+    var clash: String? { midTurn > 1 ? "\(midTurn) agents active in this repo" : nil }
 }
 
 func shortAge(_ date: Date, now: Date) -> String {

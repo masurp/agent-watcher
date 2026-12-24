@@ -126,8 +126,8 @@ struct PanelView: View {
             HStack(spacing: 8) {
                 Segments {
                     tab("Sessions", "bubble.left.and.bubble.right", .sessions)
-                    tab("This Mac", "laptopcomputer", .machine(""))
-                    ForEach(store.remoteHosts, id: \.self) { host in tab(host, "macstudio", .machine(host)) }
+                    tab("This Mac", store.status[""]?.battery == nil ? "desktopcomputer" : "laptopcomputer", .machine(""))
+                    ForEach(store.remoteHosts, id: \.self) { host in tab(host, "server.rack", .machine(host)) }
                 }
                 Button { DashboardWindowController.shared.show(store: store) } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -172,6 +172,7 @@ struct PanelView: View {
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .overlay(Capsule().strokeBorder(Theme.quiet.opacity(0.5), lineWidth: 1))
                     }
+                    if let clash = group.clash { ClashNote(text: clash) }
                 }
                 .padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 2)
 
@@ -260,16 +261,17 @@ struct FooterButton: View {
 }
 
 struct SettingsView: View {
-    @AppStorage("remoteHosts") private var remoteHosts = "studio"
+    @AppStorage("remoteHosts") private var remoteHosts = ""
     @AppStorage("notifications") private var notifications = true
     @AppStorage("pricePerKWh") private var price = 0.30
+    @AppStorage(HotKey.setting) private var shortcut = HotKey.Choice.controlOption.rawValue
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("SSH hosts").font(.caption).foregroundStyle(Theme.dim)
-                TextField("e.g. studio, server2", text: $remoteHosts)
+                TextField("e.g. server, mac-mini", text: $remoteHosts)
                     .textFieldStyle(.roundedBorder).controlSize(.small)
             }
             HStack(spacing: 16) {
@@ -290,6 +292,14 @@ struct SettingsView: View {
                 TextField("0.30", value: $price, format: .number.precision(.fractionLength(2)))
                     .textFieldStyle(.roundedBorder).controlSize(.small).frame(width: 60)
                 Text("€ per kWh").font(.caption).foregroundStyle(Theme.dim)
+            }
+            HStack {
+                Text("Open panel with").font(.caption).foregroundStyle(Theme.dim)
+                Picker("", selection: $shortcut) {
+                    ForEach(HotKey.Choice.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                }
+                .labelsHidden().controlSize(.small).fixedSize()
+                .onChange(of: shortcut) { _, _ in HotKey.shared.apply() }
             }
         }
     }
@@ -380,6 +390,16 @@ struct UsageLine: View {
     }
 }
 
+/// Says that several agents are working in one repo at the same time.
+struct ClashNote: View {
+    let text: String
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.warn).lineLimit(1)
+            .help("They share one folder and can overwrite each other's changes. A git worktree per agent keeps them apart.")
+    }
+}
+
 struct SessionRow: View {
     let session: Session
     let state: DisplayState
@@ -387,6 +407,7 @@ struct SessionRow: View {
     let stale: Bool
     let animate: Bool
     let onEnd: (() -> Void)?
+    var clash: String? = nil      // a warning about other agents in the same repo
     var place: String? = nil      // the project, where rows are not grouped by it
     let action: () -> Void
 
@@ -408,6 +429,7 @@ struct SessionRow: View {
                             .font(.caption)
                             .foregroundStyle(state == .working ? Theme.accentText : accent)
                             .lineLimit(1)
+                        if let clash { ClashNote(text: clash).padding(.top, 1) }
                     }
                     Spacer(minLength: 4)
                     trailing.opacity(state == .idle && !hovering ? 0.8 : 1)

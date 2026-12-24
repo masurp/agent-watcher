@@ -43,6 +43,7 @@ private struct LiveSessions: View {
         let session: Session
         let state: DisplayState
         let place: String
+        let clash: String?
         var id: String { session.id }
     }
 
@@ -51,7 +52,7 @@ private struct LiveSessions: View {
             .filter { machine == nil || ($0.host ?? "") == machine }
             .flatMap { g in
                 g.sessions.map { Item(session: $0.session, state: $0.state,
-                                      place: g.name + (g.host.map { " on \($0)" } ?? "")) }
+                                      place: g.name + (g.host.map { " on \($0)" } ?? ""), clash: g.clash) }
             }
         let active = items.filter { $0.state.needsAttention || $0.state == .working }
             .sorted { ($0.state.rawValue, $1.session.updatedAt) < ($1.state.rawValue, $0.session.updatedAt) }
@@ -68,7 +69,7 @@ private struct LiveSessions: View {
                     SessionRow(session: item.session, state: item.state, now: now,
                                stale: store.isStale(item.session, now: now), animate: store.panelVisible,
                                onEnd: store.canEnd(item.session) ? { store.end([item.session]) } : nil,
-                               place: item.place) { store.open(item.session) }
+                               clash: item.state == .needsLook ? nil : item.clash, place: item.place) { store.open(item.session) }
                 }
             }
             .padding(.vertical, 5)

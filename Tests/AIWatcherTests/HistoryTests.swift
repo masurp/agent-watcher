@@ -5,7 +5,7 @@ import XCTest
 /// The history file format, shared with the Python recorder.
 final class HistoryRowTests: XCTestCase {
     func testReadsALineTheRecorderWrote() {
-        // Written by the recorder on the Studio: 1.5% CPU, 0.3 W chip power, three Hermes processes.
+        // Written by the recorder on the server: 1.5% CPU, 0.3 W chip power, three Hermes processes.
         let row = HistoryRow(line: "1796933128,1.5,0.0,24.9,36.7,0.3,1,0,0.0,0,0.0,3,0.0")
         XCTAssertEqual(row, HistoryRow(time: 1796933128, cpu: 1.5, gpu: 0, temp: 24.9, mem: 36.7, watts: 0.3,
                                        chipOnly: true, agents: [.hermes: AgentLoad(count: 3, cpu: 0)]))
@@ -72,10 +72,10 @@ final class HistoryMathTests: XCTestCase {
 
     func testRunningHoursCountAMinuteOnceAcrossMachines() {
         let hermes: [AgentKind: AgentLoad] = [.hermes: AgentLoad(count: 1, cpu: 0)]
-        // Hermes on the Studio for minutes 0..29, and on the Mac for minutes 20..39: 40 different minutes.
-        let studio = (0..<30).map { HistoryRow(time: Double($0 * 60), agents: hermes) }
+        // Hermes on the server for minutes 0..29, and on the Mac for minutes 20..39: 40 different minutes.
+        let server = (0..<30).map { HistoryRow(time: Double($0 * 60), agents: hermes) }
         let mac = (20..<40).map { HistoryRow(time: Double($0 * 60 + 5), agents: hermes) }
-        XCTAssertEqual(HistoryMath.runningHours([studio, mac]), [.hermes: 40.0 / 60])
+        XCTAssertEqual(HistoryMath.runningHours([server, mac]), [.hermes: 40.0 / 60])
     }
 }
 
@@ -85,9 +85,9 @@ final class HistoryStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = HistoryStore(folder: folder)
         for t in [120.0, 60.0, 180.0] { store.append(HistoryRow(time: t, cpu: t), key: "") }
-        store.append(HistoryRow(time: 60, cpu: 1), key: "studio")
+        store.append(HistoryRow(time: 60, cpu: 1), key: "server")
         XCTAssertEqual(store.load(key: "", since: Date(timeIntervalSince1970: 100)).map(\.time), [120, 180])
-        XCTAssertEqual(store.load(key: "studio", since: .distantPast).map(\.cpu), [1])
+        XCTAssertEqual(store.load(key: "server", since: .distantPast).map(\.cpu), [1])
         XCTAssertEqual(store.load(key: "other", since: .distantPast), [])
     }
 }
@@ -107,7 +107,7 @@ final class DashboardSummaryTests: XCTestCase {
 
     private func summary(_ events: [UsageEvent], rows: [String: [HistoryRow]] = [:], agents: Set<AgentKind> = [.claude, .pi, .hermes],
                          split: TokenSplit = .agent) -> DashboardSummary {
-        DashboardSummary.make(events: events, rows: rows, keys: ["", "studio"], range: .week, now: now,
+        DashboardSummary.make(events: events, rows: rows, keys: ["", "server"], range: .week, now: now,
                               agents: agents, split: split, price: 0.5, calendar: utc)
     }
 
@@ -150,17 +150,17 @@ final class DashboardSummaryTests: XCTestCase {
 
     func testEnergyCostAndRunningHours() {
         let hermes: [AgentKind: AgentLoad] = [.hermes: AgentLoad(count: 3, cpu: 0)]
-        // The Mac: 120 minutes at 50 W = 0.1 kWh. The Studio: 60 minutes at 10 W chip power = 0.01 kWh.
+        // The Mac: 120 minutes at 50 W = 0.1 kWh. The server: 60 minutes at 10 W chip power = 0.01 kWh.
         let mac = (0..<120).map { HistoryRow(time: day(1) + Double($0 * 60), watts: 50) }
-        let studio = (0..<60).map { HistoryRow(time: day(1) + Double($0 * 60), watts: 10, chipOnly: true, agents: hermes) }
-        let s = summary([], rows: ["": mac, "studio": studio])
+        let server = (0..<60).map { HistoryRow(time: day(1) + Double($0 * 60), watts: 10, chipOnly: true, agents: hermes) }
+        let s = summary([], rows: ["": mac, "server": server])
         XCTAssertEqual(s.kWh, 0.11, accuracy: 1e-9)
         XCTAssertEqual(s.cost, 0.055, accuracy: 1e-9)        // at 0.50 per kWh
-        XCTAssertEqual(s.chipOnly, ["studio"])
+        XCTAssertEqual(s.chipOnly, ["server"])
         XCTAssertEqual(s.runningHours, [.hermes: 1])
         XCTAssertEqual(s.energy.map(\.value).reduce(0, +), 0.11, accuracy: 1e-9)
         // With Hermes filtered out, its running time is gone; the machines' energy is not.
-        let noHermes = summary([], rows: ["": mac, "studio": studio], agents: [.claude])
+        let noHermes = summary([], rows: ["": mac, "server": server], agents: [.claude])
         XCTAssertEqual(noHermes.runningHours, [:])
         XCTAssertEqual(noHermes.kWh, 0.11, accuracy: 1e-9)
     }
@@ -177,11 +177,11 @@ final class UsageHistoryTests: XCTestCase {
         let grown = UsageFile(id: "s1.jsonl", agent: "claude", project: "p", rows: [UsageRow(hour: 3600, model: "opus", input: 25, messages: 2)])
         history.merge([grown], host: "", now: 200)
         // The same file name on another machine is a different file.
-        history.merge([first], host: "studio", now: 50)
+        history.merge([first], host: "server", now: 50)
         let events = history.events()
         XCTAssertEqual(events.count, 3)
         XCTAssertEqual(events.filter { $0.host == "" }.map(\.row.input).sorted(), [5, 25])
-        XCTAssertEqual(events.filter { $0.host == "studio" }.map(\.row.input), [10])
+        XCTAssertEqual(events.filter { $0.host == "server" }.map(\.row.input), [10])
     }
 
     func testRowsDecodeFromTheScannersArrays() throws {
@@ -203,19 +203,19 @@ final class EnergyOverviewTests: XCTestCase {
         let end = now.timeIntervalSince1970
         // The Mac: 60 minutes at 60 W ending now = 0.06 kWh, all inside the last 24 hours.
         let mac = (1...60).map { HistoryRow(time: end - Double($0 * 60), watts: 60) }
-        // The Studio: 10 W chip power every minute for the last 2 days = 2880 minutes = 0.48 kWh.
-        let studio = (1...2880).map { HistoryRow(time: end - Double($0 * 60), watts: 10, chipOnly: true) }
-        let o = EnergyOverview.make(rows: ["": mac, "studio": studio], keys: ["", "studio"], now: now, price: 0.5, calendar: utc)
-        XCTAssertEqual(o.chipOnly, ["studio"])
+        // The server: 10 W chip power every minute for the last 2 days = 2880 minutes = 0.48 kWh.
+        let server = (1...2880).map { HistoryRow(time: end - Double($0 * 60), watts: 10, chipOnly: true) }
+        let o = EnergyOverview.make(rows: ["": mac, "server": server], keys: ["", "server"], now: now, price: 0.5, calendar: utc)
+        XCTAssertEqual(o.chipOnly, ["server"])
         let day = o.spans[0], all = o.spans[3]
         XCTAssertEqual(day.kWh["This Mac"]!, 0.06, accuracy: 1e-9)
-        XCTAssertEqual(day.kWh["studio"]!, 0.24, accuracy: 1e-9)       // 1440 minutes of the 2880
+        XCTAssertEqual(day.kWh["server"]!, 0.24, accuracy: 1e-9)       // 1440 minutes of the 2880
         XCTAssertEqual(day.measuredHours["This Mac"]!, 1, accuracy: 1e-9)
-        XCTAssertEqual(all.kWh["studio"]!, 0.48, accuracy: 1e-9)
+        XCTAssertEqual(all.kWh["server"]!, 0.48, accuracy: 1e-9)
         XCTAssertEqual(all.total, 0.54, accuracy: 1e-9)
-        XCTAssertEqual(o.averageWatts["studio"]!, 10, accuracy: 1e-9)
+        XCTAssertEqual(o.averageWatts["server"]!, 10, accuracy: 1e-9)
         // Pace: 0.48 kWh over (2880 - 1) minutes of history, about 2 days -> 0.24 kWh a day -> ~87.6 kWh a year.
-        XCTAssertEqual(o.perYear["studio"]!, 0.48 / (2879.0 / 1440) * 365, accuracy: 1e-6)
+        XCTAssertEqual(o.perYear["server"]!, 0.48 / (2879.0 / 1440) * 365, accuracy: 1e-6)
         // Weekly totals add up to everything in the last 12 weeks.
         XCTAssertEqual(o.weeks.map(\.value).reduce(0, +), 0.54, accuracy: 1e-9)
     }
@@ -258,10 +258,10 @@ final class ModelSplitTests: XCTestCase {
                        row: UsageRow(hour: Double(20797 * 86400), model: "m", input: tokens, messages: 1))
         }
         func billed(_ machine: String?) -> Int {
-            DashboardSummary.make(events: [e("", 10), e("studio", 200), e("old-host", 3000)], rows: [:], keys: [""], range: .week,
+            DashboardSummary.make(events: [e("", 10), e("server", 200), e("old-host", 3000)], rows: [:], keys: [""], range: .week,
                                   now: now, agents: [.pi], split: .agent, price: 0.3, machine: machine).billed
         }
-        XCTAssertEqual([billed(""), billed("studio"), billed(nil)], [10, 200, 3210])
+        XCTAssertEqual([billed(""), billed("server"), billed(nil)], [10, 200, 3210])
     }
 
     func testNewestModelIsNamedThoughSmall() {

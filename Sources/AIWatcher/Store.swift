@@ -60,8 +60,11 @@ final class Store: ObservableObject {
         baseline = defaults.double(forKey: "baseline")
     }
 
+    private(set) var isDemo = false
+
     var remoteHosts: [String] {
-        (defaults.string(forKey: "remoteHosts") ?? "studio")
+        if isDemo { return [Demo.host] }
+        return (defaults.string(forKey: "remoteHosts") ?? "")
             .split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init)
     }
 
@@ -70,10 +73,12 @@ final class Store: ObservableObject {
     func start() {
         recordsHistory = true
         notifier.onOpen = { [weak self] id in
+            if id.hasPrefix(Self.planNotice) { return StatusPanel.toggle() }
             guard let self, let s = self.sessions.first(where: { $0.id == id }) else { return }
             self.open(s)
         }
         notifier.setUp()
+        DispatchQueue.main.async { HotKey.shared.apply() }      // once the app is running
         tick()
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
@@ -99,7 +104,10 @@ final class Store: ObservableObject {
         if tickCount % 10 == 1 {
             usageQueue.async {
                 let limits = PlanLimitsReader.read()
-                DispatchQueue.main.async { if limits != self.planLimits { self.planLimits = limits } }
+                DispatchQueue.main.async {
+                    if limits != self.planLimits { self.planLimits = limits }
+                    self.notifyLimits()
+                }
             }
         }
         let hosts = remoteHosts
@@ -254,6 +262,19 @@ final class Store: ObservableObject {
         }
     }
 
+    private static let planNotice = "plan|"
+
+    private func notifyLimits() {
+        guard defaults.bool(forKey: "notifications"), let limits = planLimits else { return }
+        let stored = defaults.data(forKey: "planAlerts").flatMap { try? JSONDecoder().decode([String: PlanAlerts.Mark].self, from: $0) }
+        var marks = stored ?? [:]
+        for (limit, level) in PlanAlerts.due(limits.items, marks: &marks) {
+            notifier.post(sessionId: Self.planNotice + limit.label, title: "Claude limit over \(level)%", subtitle: limit.label,
+                          body: PlanAlerts.text(limit), needsInput: false)
+        }
+        if marks != stored { defaults.set(try? JSONEncoder().encode(marks), forKey: "planAlerts") }
+    }
+
     // MARK: Ending sessions
 
     /// Only idle Claude sessions on this Mac; the chat stays in history and can be resumed.
@@ -289,6 +310,23 @@ final class Store: ObservableObject {
             }
         }
         publish()
+    }
+
+    /// Fills the store with invented data, for screenshots. Touches no files or settings.
+    func showDemo(now: Date) {
+        isDemo = true
+        let demo = Demo.sessions(now: now)
+        sessions = demo.map(\.session)
+        seen = Dictionary(uniqueKeysWithValues: demo.filter(\.seen).map { ($0.session.id, now.timeIntervalSince1970) })
+        usage = Demo.usage
+        planLimits = Demo.limits(now: now)
+        for key in ["", Demo.host] {
+            let remote = !key.isEmpty
+            metrics[key] = Demo.metrics(remote: remote, now: now)
+            status[key] = Demo.status(remote: remote)
+            processes[key] = Demo.processes(remote: remote)
+            models[key] = Demo.models(remote: remote)
+        }
     }
 
     // MARK: Seen state

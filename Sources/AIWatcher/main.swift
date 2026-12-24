@@ -21,6 +21,7 @@ struct AIWatcherApp: App {
 
 // Debug entry points:
 //   --make-iconset <dir>   write the app icon's PNGs for iconutil and exit
+//   --demo-screenshots <dir>   draw the README's pictures from invented data and exit
 //   --dump             print every detected session and exit
 //   --snapshot <png> [host]   render the panel offscreen and exit; with a host
 //                             ("local" or an ssh host) render that machine page
@@ -33,6 +34,11 @@ if let i = arguments.firstIndex(of: "--make-iconset"), i + 1 < arguments.count {
     // build.sh turns this into AppIcon.icns
     MainActor.assumeIsolated {
         do { try Brand.writeIconset(to: arguments[i + 1]) } catch { print("iconset: \(error)"); exit(1) }
+    }
+    exit(0)
+} else if let i = arguments.firstIndex(of: "--demo-screenshots"), i + 1 < arguments.count {
+    MainActor.assumeIsolated {
+        do { try Demo.writeScreenshots(to: arguments[i + 1]) } catch { print("screenshots: \(error)"); exit(1) }
     }
     exit(0)
 } else if arguments.contains("--dump") {

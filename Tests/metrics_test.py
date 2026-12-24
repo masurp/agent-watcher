@@ -54,7 +54,7 @@ class MemoryBreakdown(unittest.TestCase):
         self.assertEqual(r["total"], 16)
 
     def test_trims_cached_when_counters_exceed_ram(self):
-        # Studio-like overcount: 4 + 3 + 2 + 10 = 19 GiB of pages on a 16 GiB machine.
+        # Overcount: 4 + 3 + 2 + 10 = 19 GiB of pages on a 16 GiB machine.
         # The 3 GiB excess comes out of cached (10 -> 7); free is 0, nothing negative.
         r = m.memory_breakdown(vm_stat(page=GIB, anon=4, wired=3, occupied=2, file=10), 16 * GIB)
         self.assertEqual((r["app"], r["wired"], r["compressed"], r["cached"], r["free"]), (4, 3, 2, 7, 0))
@@ -78,7 +78,7 @@ class MemoryBreakdown(unittest.TestCase):
 
 class Swap(unittest.TestCase):
     def test_parses_megabytes(self):
-        # sysctl vm.swapusage from the MacBook; 10240 MiB = 10 GiB, 9000.19 MiB = 8.7892... GiB.
+        # sysctl vm.swapusage, verbatim; 10240 MiB = 10 GiB, 9000.19 MiB = 8.7892... GiB.
         used, total = m.parse_swap("total = 10240.00M  used = 9000.19M  free = 1239.81M  (encrypted)")
         self.assertAlmostEqual(total, 10.0, places=9)
         self.assertAlmostEqual(used, 9000.19 / 1024, places=9)
@@ -108,7 +108,7 @@ class Pressure(unittest.TestCase):
 
 class Battery(unittest.TestCase):
     def test_laptop_on_battery(self):
-        # Verbatim pmset -g batt from the MacBook.
+        # Verbatim pmset -g batt from a laptop.
         text = ("Now drawing from 'Battery Power'\n"
                 " -InternalBattery-0 (id=22216803)\t25%; discharging; 1:02 remaining present: true\n")
         self.assertEqual(m.parse_battery(text), {"percent": 25, "onBattery": True})
@@ -125,7 +125,7 @@ class Battery(unittest.TestCase):
         self.assertIsNone(m.parse_battery(text))
 
     def test_desktop_has_no_battery(self):
-        # Verbatim from the Mac Studio.
+        # Verbatim from a desktop Mac.
         self.assertIsNone(m.parse_battery("Now drawing from 'AC Power'\n"))
         self.assertIsNone(m.parse_battery(""))
 
@@ -171,7 +171,7 @@ class Labels(unittest.TestCase):
                      "Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)")
 
     def test_helper_belongs_to_outermost_app(self):
-        # Real paths from the MacBook: a helper inside a nested .app counts as its host app.
+        # Real paths: a helper inside a nested .app counts as its host app.
         self.assertEqual(m.app_label(self.VSCODE_HELPER, ""), "Visual Studio Code")
         self.assertEqual(m.app_label("/Applications/Arc.app/Contents/MacOS/Arc", ""), "Arc")
 

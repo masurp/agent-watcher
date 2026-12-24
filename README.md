@@ -4,7 +4,15 @@ A macOS menu bar app that shows all your open AI agent sessions in one place: wh
 
 The menu bar icon shows how many sessions need your attention. Click it to see the full list. The panel and the dashboard are dark translucent glass; with **Reduce transparency** on in macOS's accessibility settings they turn solid.
 
-> **Provided as is.** Agent Watcher is a personal tool, built for one setup (a MacBook and a Mac Studio) and shared in case it is useful to others. It relies on details that the agents and macOS don't promise to keep stable, such as Claude Code's cached usage figures and SwiftUI's menu bar window, so an update to either can break it. There is no support, and issues may go unanswered.
+> **Provided as is, without warranty.** I build Agent Watcher for myself and share it in case others find it interesting. I don't actively maintain it for anyone else: there is no support, issues and pull requests may go unanswered, and I may change anything in this repo at any time, without notice. If you want to rely on it, fork it. It also depends on details that the agents and macOS don't promise to keep stable, such as Claude Code's cached usage figures and SwiftUI's menu bar window, so an update to either can break it.
+
+![The panel, with made-up sessions](docs/panel.jpg)
+
+![The dashboard's live page, with made-up data](docs/live.jpg)
+
+![The dashboard's usage page, with made-up data](docs/usage.jpg)
+
+*The pictures show invented sessions, machines and numbers.*
 
 ## Features
 
@@ -19,8 +27,10 @@ The menu bar icon shows how many sessions need your attention. Click it to see t
 - **Preview** of the agent's last message, or the question it is asking, for sessions that need you. For all other sessions it is in the hover tooltip.
 - **Click to open:** opens the session's folder in VS Code, over Remote-SSH for remote sessions.
 - **Notifications** when a session finishes or gets blocked on you, with a different sound for "needs your input". Clicking a notification opens that session.
+- **Several agents in one repo:** a yellow note when two or more agents are active in the same repository on the same machine, since they can overwrite each other's changes. Git worktrees count as separate repositories.
+- **Keyboard shortcut:** ⌃⌥A opens and closes the panel from any app. Settings offers two other combinations, or none.
 - **Stale-session cleanup:** sessions idle for more than 12 hours fold away behind a bar that shows how many there are and how much memory they hold. You can end idle Claude Code sessions from there; the chat stays in history and can be resumed.
-- **Claude plan limits:** how much of your plan's current session (5 hours) and weekly limits is used, with the time each resets: the same figures as Claude Code's Account & usage screen. Agent Watcher reads them from the copy Claude Code keeps in `~/.claude.json`. It needs no login or network, and it is as fresh as Claude Code's last check, shown as "as of".
+- **Claude plan limits:** how much of your plan's current session (5 hours) and weekly limits is used, with the time each resets: the same figures as Claude Code's Account & usage screen. Agent Watcher reads them from the copy Claude Code keeps in `~/.claude.json`. It needs no login or network, and it is as fresh as Claude Code's last check, shown as "as of". A notification tells you when a limit passes 80%, and again at 95%.
 - **Token usage:** Claude Code tokens used on this Mac over the last 5 hours, today and the last 7 days.
 
 **Machines**
@@ -31,7 +41,7 @@ One page per machine (this Mac and each SSH host) with:
 - **Memory:** one bar split into app memory, wired, compressed, cached and free, as Activity Monitor splits it, with macOS memory pressure and swap use.
 - **Top memory:** the ten apps holding the most memory, with each app's helper processes counted together (all of VS Code's helpers count as "Visual Studio Code"). AI agents and model servers are drawn in red.
 - **Storage:** free space on the main disk, turning yellow below 15% free and red below 5%.
-- **Power:** watts drawn by the whole machine, with a graph and the CPU, GPU and memory share. Read without admin rights where the Mac allows it (MacBooks); a Mac Studio needs a one-time sudo rule, see [Power on a Mac Studio](#power-on-a-mac-studio).
+- **Power:** watts drawn by the whole machine, with a graph and the CPU, GPU and memory share. Read without admin rights where the Mac allows it (typically laptops); a desktop Mac may need a one-time sudo rule, see [Power on a desktop Mac](#power-on-a-desktop-mac).
 - **Battery and uptime:** battery level on laptops, yellow below 20% and red below 10% when unplugged; time since the last restart.
 - **Local models:** model servers (Ollama and MLX) with the model each has loaded and how much memory it holds.
 
@@ -53,20 +63,20 @@ open "build/Agent Watcher.app"
 
 To keep it, move `Agent Watcher.app` to `/Applications` and turn on **Launch at login** in its settings (the gear icon).
 
-**Can't see the icon?** On a MacBook with a notch, macOS hides menu bar icons that don't fit, without telling you. Hold ⌘ and drag other icons out of the menu bar or rearrange them, or use a menu bar manager such as [Ice](https://github.com/jordanbaird/Ice).
+**Can't see the icon?** On a Mac with a notch, macOS hides menu bar icons that don't fit, without telling you. Hold ⌘ and drag other icons out of the menu bar or rearrange them, or use a menu bar manager such as [Ice](https://github.com/jordanbaird/Ice).
 
 ## Watching other machines
 
-Agent Watcher can watch other Macs over SSH, for example a Mac Studio that runs local models. By itself it installs nothing on them: each poll pipes a small, read-only Python script over SSH and reads the result. The optional recorder is the one thing you can install there (see [Recording on another Mac around the clock](#recording-on-another-mac-around-the-clock)).
+Agent Watcher can watch other Macs over SSH, for example a desktop Mac that runs local models. Those have to be Macs too: the scripts read macOS tools and sensors, so Linux and Windows machines are not supported. By itself it installs nothing on them: each poll pipes a small, read-only Python script over SSH and reads the result. The optional recorder is the one thing you can install there (see [Recording on another Mac around the clock](#recording-on-another-mac-around-the-clock)).
 
 1. Set up key-based SSH login, so that `ssh <host>` connects without a password prompt. The host can be a name from `~/.ssh/config`.
 2. In Agent Watcher, open settings (the gear icon) and enter the host under **SSH hosts**. Separate several hosts with commas.
 
-The default host list is `studio`; replace it with your own. A host that can't be reached shows an error in the footer instead of breaking the list.
+The list is empty at first, so only this Mac is watched. A host that can't be reached shows an error in the footer instead of breaking the list.
 
-### Power on a Mac Studio
+### Power on a desktop Mac
 
-On a MacBook, power is read without admin rights: the whole-system figure from the SMC sensor `PSTR`, the CPU, GPU and memory share from IOReport energy counters. On a Mac Studio (checked on an M5 Ultra) these read 0 or never change unless read as root, so the card says "needs admin". To fix that, allow your user to run one exact `powermetrics` command without a password. On the Studio, in a terminal:
+On laptops, power is read without admin rights: the whole-system figure from the SMC sensor `PSTR`, the CPU, GPU and memory share from IOReport energy counters. On some desktop Macs these read 0 or never change unless read as root, so the card says "needs admin". To fix that, allow your user to run one exact `powermetrics` command without a password. On that Mac, in a terminal:
 
 ```sh
 echo "$(whoami) ALL=(root) NOPASSWD: /usr/bin/powermetrics -n 1 -i 500 --samplers cpu_power\\,gpu_power\\,ane_power -f plist" \
@@ -126,11 +136,11 @@ Energy is the sum of the measured minutes. Minutes nobody measured count as noth
 
 ### Recording on another Mac around the clock
 
-To have a machine record itself, for example a Mac Studio that works overnight while the laptop sleeps, install the recorder on it:
+To have a machine record itself, for example a desktop Mac that works overnight while your laptop sleeps, install the recorder on it:
 
 ```sh
-recorder/install.sh studio            # install or update
-recorder/install.sh studio remove     # uninstall; the history file stays
+recorder/install.sh <host>            # install or update
+recorder/install.sh <host> remove     # uninstall; the history file stays
 ```
 
 This copies the app's status script to `~/.aiwatcher/recorder.py` on that Mac and adds a launchd job that runs it once a minute. Each run takes about a second and appends one line to `~/.aiwatcher/history.csv`. The job belongs to your login session on that Mac, so after a restart it starts once you are logged in there (automatic login is enough). Update it by running the install again after you change the script.
@@ -157,10 +167,10 @@ Notifications include the session's title and a line of the agent's last message
 
 ```sh
 python3 -m unittest discover -s Tests -p '*_test.py'   # the status script, recorder and token scanner (58 tests)
-swift test                                            # thresholds, power, history, dashboard sums, window pinning (31 tests)
+swift test                                            # thresholds, power, history, dashboard sums, window pinning, alerts (41 tests)
 ```
 
-The Python tests load the scripts straight out of `Metrics.swift` and `UsageHistory.swift`, so they always test the scripts the app ships. Expected values are worked out by hand or taken from real command output on the two machines. The tests for the machine pages and power were each checked by a mutation audit: a one-line change to the code it covers was applied and the test was seen to fail. The history and dashboard tests were spot-checked the same way with eight changes. The end-to-end tests run the real script on the machine running the tests and check relationships that must hold anywhere, for example that the memory segments add up to the installed RAM and that free disk space matches `df`.
+The Python tests load the scripts straight out of `Metrics.swift` and `UsageHistory.swift`, so they always test the scripts the app ships. Expected values are worked out by hand or taken from real command output. The tests for the machine pages and power were each checked by a mutation audit: a one-line change to the code it covers was applied and the test was seen to fail. The history and dashboard tests were spot-checked the same way with eight changes. The end-to-end tests run the real script on the machine running the tests and check relationships that must hold anywhere, for example that the memory segments add up to the installed RAM and that free disk space matches `df`.
 
 ## Debugging
 
@@ -174,9 +184,12 @@ A few command-line flags help when something looks wrong:
 # Add a host name ("local" or an SSH host) for that machine's page, or --older to expand stale sessions.
 "build/Agent Watcher.app/Contents/MacOS/AIWatcher" --snapshot panel.png
 
-# Render a dashboard page to a PNG: "live", or "history" with a span (24h 7d 30d 90d 1y)
-# and a token split (agent type model)
+# Render a dashboard page to a PNG: "live", "usage", "energy" or "machines", with a span
+# (24h 7d 30d 90d 1y All) and a token split (agent type model)
 "build/Agent Watcher.app/Contents/MacOS/AIWatcher" --snapshot-dashboard dash.png usage 30d type
+
+# Draw the pictures in this README, from invented data (Sources/AIWatcher/Demo.swift)
+"build/Agent Watcher.app/Contents/MacOS/AIWatcher" --demo-screenshots docs
 
 # Fetch recorder history and scan token use once, and say what was found
 "build/Agent Watcher.app/Contents/MacOS/AIWatcher" --sync
@@ -211,6 +224,9 @@ Window behaviour can't be seen from a terminal, so the app can be driven and obs
 | `recorder/install.sh` | Installs the once-a-minute recorder on another Mac |
 | `Sources/AIWatcher/Store.swift` | Polling, state, "seen" tracking, grouping and notifications |
 | `Sources/AIWatcher/Notifier.swift` | macOS notifications |
+| `Sources/AIWatcher/PlanAlerts.swift` | Decides when a Claude plan limit is worth a notification |
+| `Sources/AIWatcher/HotKey.swift` | The keyboard shortcut for the panel |
+| `Sources/AIWatcher/Demo.swift` | Invented data for the pictures in this README |
 | `Sources/AIWatcher/Views.swift` | The interface |
 | `Sources/AIWatcher/main.swift` | App entry point and debug flags |
 | `Tests/` | Python tests for the embedded scripts; Swift tests in `Tests/AIWatcherTests` |
